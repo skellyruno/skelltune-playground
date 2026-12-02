@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "repository": "skellyruno/skelltune-playground",
+  "quick4_commit": "e805e0724ac71ddf58d048eaf4817a8f5660dc99",
+  "inspected_commit": "b08a44ba21377ce9b90efbe428ae50a93e04762f",
+  "inspected_cmake_blob": "15d0c1468d9472df3a908a452e780a1f367106b6",
+  "mode": "legacy-router",
+  "profile": "skelltune-mini",
+  "target": "SkellyTuneQuick4",
+  "option": "SKELLY_BUILD_UI_QUICK4",
+  "juce_tag": "8.0.12",
+  "verification": "preflight-only; native exact-revision checks required"
+}
