@@ -166,6 +166,7 @@ public:
     void setPhaseAlignedGrainsEnabled(bool on) noexcept { phaseAlignedGrains_ = on; }
     // Playground recording profiles only. Default standalone remains exact.
     void setFastRatioResponseEnabled(bool on) noexcept { fastRatioResponse_=on; }
+    void setYoungGrainTrial(double value) noexcept {youngGrainTrial_=std::clamp(value,0.,1.);}
     void setTransferOverlap(double amount) noexcept {transferOverlap_=std::clamp(amount,0.,1.);}
     void setCompactGrainCandidate(bool on) noexcept { compactGrain_=on?1.:0.; }
     void setCompactGrainWeight(double weight) noexcept { compactGrain_=std::clamp(weight,0.,1.); }
@@ -251,7 +252,7 @@ public:
         }
         wasBypassed_=bypass;
         if (!bypass && tableDirty_) buildTable();
-        const double grain = std::max(1.0, (2.-.85*compactGrain_) - lowLatency_);
+        const double grain = std::max(1.0, (2.-.85*compactGrain_) - lowLatency_)*(1.-.48*youngGrainTrial_);
         // The grain's source age varies with pitch. Use the existing ring's
         // exact host-aligned 3ms dry tap for silence/consonants, with smooth
         // voiced-entry/exit transitions and no realtime allocations.
@@ -431,7 +432,7 @@ public:
                     ++grainJumps_;
                     if (jumpCrossfadeEnabled_) {
                         const uint32_t length = uint32_t(std::clamp(
-                            std::lround(pt*(1.-.45*compactGrain_)), 16l, 512l));
+                            std::lround(pt*(1.-.45*compactGrain_)*(1.-.35*youngGrainTrial_)), 16l, 512l));
                         flen_[l] = fade_[l] = length;
                         ++grainJumpCrossfades_;
                     } else {
@@ -802,7 +803,7 @@ private:
     double fastRatioAlpha_ = 1.0 - std::exp(-1.0 / (48000.0 * 0.001));
     bool fastRatioResponse_=false,phaseContinuityCandidate_=false;
     double compactGrain_=0.;
-    double transferOverlap_=0.,transferCorrelation_=1.;
+    double transferOverlap_=0.,transferCorrelation_=1.,youngGrainTrial_=0.;
     PitchTrajectory trajectory_;double trajectoryStrength_=0.;
     double baseAlpha_ = 1.0 - std::exp(-1.0 / (48000.0 * 0.010));
     bool jumpCrossfadeEnabled_ = true;

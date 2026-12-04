@@ -100,6 +100,9 @@ static Wav process(const Wav& w, const skelly::Parameters& p) {
         if(profile<0||profile>=int(skelly::playground::latencyNames.size()))throw std::runtime_error("Unavailable latency profile");
         skelly::playground::Bank bank;
         if(const char* strength=std::getenv("SKELLY_PLAYGROUND_ADAPTIVE_VOWEL"))bank.setAdaptiveVowelCandidate(std::atof(strength));
+        if(const char* value=std::getenv("SKELLY_PLAYGROUND_YOUNG_GRAIN"))bank.setYoungGrainTrial(std::atof(value));
+        if(const char* value=std::getenv("SKELLY_PLAYGROUND_ALIGNED_LEVEL"))bank.setLevelTrial(std::atof(value));
+        if(const char* value=std::getenv("SKELLY_PLAYGROUND_NATIVE_MOTION"))bank.setNativeMotionTrial(std::atof(value));
         if(const char* trial=std::getenv("SKELLY_PLAYGROUND_TRANSFER"))bank.setTransferTrial(unsigned(std::atoi(trial)));
         if(const char* value=std::getenv("SKELLY_PLAYGROUND_TRANSFER_GRAIN"))bank.setTransferGrain(std::atof(value));
         if(const char* value=std::getenv("SKELLY_PLAYGROUND_TRANSFER_SUSTAIN"))bank.setTransferSustain(std::atof(value));

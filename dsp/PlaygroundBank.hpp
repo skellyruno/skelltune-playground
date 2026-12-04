@@ -12,6 +12,7 @@
 #include "ChallengerDynamics.hpp"
 #include "FinalListeningPolicy.hpp"
 #include "TransferAir.hpp"
+#include "AlignedLevel.hpp"
 #include "SnapCore.h"
 #if defined(SKELLY_PLAYGROUND_FULL) && SKELLY_PLAYGROUND_FULL
 #include "SkellyFusionEngine.h"
@@ -67,6 +68,9 @@ public:
     void setListeningPromotion(bool enabled) noexcept { listeningPromotion_=enabled; }
     void setMeasuredGrainPromotion(bool enabled) noexcept { measuredGrainPromotion_=enabled; }
     void setFinalListeningPolicy(bool enabled) noexcept { finalListeningPolicy_=enabled; }
+    void setYoungGrainTrial(double value) noexcept {youngGrainTrial_=std::clamp(value,0.,1.);}
+    void setLevelTrial(double value) noexcept {levelTrial_=std::clamp(value,0.,1.);}
+    void setNativeMotionTrial(double scale) noexcept {nativeMotionTrial_=std::clamp(scale,.4,1.);}
     void setTransferTrial(unsigned flags) noexcept {transferTrial_=int(flags&15u);}
     void setTransferMotion(double value) noexcept {transferMotion_=std::clamp(value,.4,1.);}
     void setTransferGrain(double value) noexcept {transferGrain_=std::clamp(value,0.,1.);}
@@ -121,6 +125,7 @@ public:
         adaptiveVowel_.prepare(rate_);
         challengerDynamics_.prepare(rate_);
         transferAir_.prepare(rate_,channels_);
+        alignedLevel_.prepare(rate_);
         mixGuard_.prepare(rate_);partialBlend_=false;
         attackMarks_.assign(size_t(capacity_),0);
         pitchValidHistory_.assign(size_t(capacity_),0);
@@ -168,6 +173,7 @@ public:
             std::array<float,128> pitchPeriod{};
             render(q,channels,n,p,manualHere?manual:-1,pitchValid.data(),pitchPeriod.data());
             const int pad=common_-native_[size_t(active_)];
+            const double levelStrength=levelTrial_>=0.?levelTrial_:(active_==3&&profile_==3&&(finalListeningPolicy_||finalTrial_>=0)? .8*midrangeWeight(p.speedMs):0.);
             for(int i=0;i<n;++i){
                 if(requested!=active_||warm_>0)fadePosition_=std::max(0,fadePosition_-1);
                 else fadePosition_=std::min(fadeSamples_,fadePosition_+1);
@@ -251,6 +257,10 @@ public:
                     const double period=pitchPeriodHistory_[size_t(wr)];
                     transferAir_.process(alignedDry,alignedWet,channels,period,voiced,std::clamp((double(blend)-.90)*10.,0.,1.),.8);
                 }
+                if((active_==3&&profile_==3&&(finalListeningPolicy_||finalTrial_>=0))||(levelTrial_>0.&&active_==0)){
+                    const double eligibility=!dryOnly&&pitchValidHistory_[size_t(wr)]?std::clamp((double(blend)-.90)*10.,0.,1.):0.;
+                    alignedLevel_.process(alignedDry,alignedWet,channels,eligibility,levelStrength);
+                }
                 // Keep the compensation envelope alive through a protected
                 // attack. Previously it reset to unity at the first marker,
                 // then took the full release plus reacquisition to recover.
@@ -293,6 +303,7 @@ private:
         adaptiveVowel_.reset();
         challengerDynamics_.reset();
         transferAir_.reset();
+        alignedLevel_.reset();
         std::fill(pitchValidHistory_.begin(),pitchValidHistory_.end(),uint8_t(0));
         std::fill(pitchPeriodHistory_.begin(),pitchPeriodHistory_.end(),0.f);
         mixGuard_.reset();partialBlend_=false;
@@ -328,8 +339,10 @@ private:
         if(flags&4u)p.speedMs=finalMotionSpeed(hostSpeed,p.speedMs,active_);
         const bool transferDefault=transferTrial_<0&&transferFlags()!=0;
         const double mid=transferDefault?midrangeWeight(hostSpeed):0.;
-        if(active_==0)p.speedMs*=float(transferMotion_>=0.?transferMotion_:1.-.5*mid);
-        if(active_==0){meta_->setTransferOverlap((transferFlags()&1u)?.8:0.);meta_->setCompactGrainWeight(transferGrain_>=0.?transferGrain_:compact?1.:std::max(.75*mid,measuredGrainPromotion_&&profile_==3?measuredMetaGrain(hostSpeed):0.));meta_->setPhaseContinuityCandidate(phase);meta_->setTrajectoryCandidate(finalFast?1.3*hardFade:0.);meta_->setParameters(p.pitchClasses,p.referenceA,p.amount,p.speedMs,0.,1.);meta_->setManualTargetMidi(manual);meta_->process(io,channels,frames,false,pitchValid,pitchPeriod);
+        const bool qualityPolicy=profile_==3&&(finalListeningPolicy_||finalTrial_>=0);
+        if(active_==3)p.speedMs*=float(1.-midrangeWeight(hostSpeed)*(1.-(nativeMotionTrial_>=0.?nativeMotionTrial_:1.)));
+        if(active_==0)p.speedMs*=float(transferMotion_>=0.?transferMotion_:1.-(qualityPolicy?.6:.5)*mid);
+        if(active_==0){meta_->setYoungGrainTrial(youngGrainTrial_>=0.?youngGrainTrial_:qualityPolicy?.2*midrangeWeight(hostSpeed)+.35*std::clamp((double(hostSpeed)-25.)/75.,0.,1.):0.);meta_->setTransferOverlap((transferFlags()&1u)?.8:0.);meta_->setCompactGrainWeight(transferGrain_>=0.?transferGrain_:compact?1.:std::max(.75*mid,measuredGrainPromotion_&&profile_==3?measuredMetaGrain(hostSpeed):0.));meta_->setPhaseContinuityCandidate(phase);meta_->setTrajectoryCandidate(finalFast?1.3*hardFade:0.);meta_->setParameters(p.pitchClasses,p.referenceA,p.amount,p.speedMs,0.,1.);meta_->setManualTargetMidi(manual);meta_->process(io,channels,frames,false,pitchValid,pitchPeriod);
             const double target=meta_->targetHz();telemetry_={float(meta_->detectedHz()),float(meta_->lastConfidence()),float(meta_->estimatedOutputCorrectionCents()),target>0?int(std::lround(69+12*std::log2(target/p.referenceA))):-1,false};return;}
         if(active_<3){snap::Params s;s.mode=active_-1;s.latencyMs=snapMs_;s.mask=p.pitchClasses;s.refHz=p.referenceA;s.amount=p.amount;s.retuneMs=p.speedMs;s.minHz=80.;
             snap_->setParams(s);snap_->process(io,channels,frames);const auto t=snap_->telemetry();telemetry_={t.voiced?t.inHz:0.f,t.conf,float(1200*std::log2(std::max(1e-6,snap_->currentRatio()))),t.voiced?t.targetNote:-1,false};return;}
@@ -351,7 +364,8 @@ private:
             s.consonantReleaseMs=8.f-4.f*weight;
         }
         if(transferFlags()&4u)s.noteConfirmMs=std::min(s.noteConfirmMs,3.f);
-        inspired_->setSustain(float(transferSustain_>=0.?transferSustain_:(transferFlags()&8u)?.22:mid*std::clamp(.4+(hostSpeed-10.)*.2/15.,.4,.6)));
+        const double sustainBase=(transferFlags()&8u)?.22:mid*std::clamp(.4+(hostSpeed-10.)*.2/15.,.4,.6);
+        inspired_->setSustain(float(transferSustain_>=0.?transferSustain_:qualityPolicy?sustainBase+mid*(.9-sustainBase):sustainBase));
         inspired_->setSettings(s);inspired_->processChannels(io,channels,frames);
         const float midi=inspired_->getDetectedMidi();telemetry_={midi>0?p.referenceA*std::exp2((midi-69.f)/12.f):0.f,inspired_->getConfidence(),100.f*inspired_->getCorrectionSemitones(),inspired_->getTargetMidi(),false};
         std::fill_n(pitchValid,frames,uint8_t(telemetry_.hz>0?1:0));
@@ -379,6 +393,9 @@ private:
     int transferTrial_=-1;
     double transferGrain_=-1.,transferSustain_=-1.,transferMotion_=-1.;
     skelly::TransferAir transferAir_;
+    skelly::AlignedLevel alignedLevel_;
+    double levelTrial_=-1.,youngGrainTrial_=-1.;
+    double nativeMotionTrial_=-1.;
     std::array<int,modeCount> native_{};
     std::array<std::vector<float>,2> dry_,wet_;
     CoherentMixGuard mixGuard_;bool partialBlend_=false;
