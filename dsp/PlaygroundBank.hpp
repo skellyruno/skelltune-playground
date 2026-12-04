@@ -45,11 +45,13 @@ inline constexpr int toLegacySlot(int mode) noexcept {
 // Zero is a requested minimum, NOT a claim of zero physical delay.
 // Keep numeric IDs for existing research states/render commands. Profile 0
 // is a legacy offline comparison, not an interactive latency choice.
-inline constexpr std::array<const char*,6> latencyNames{{"Legacy matched", "0 ms (Zero)", "1 ms (Ultra)", "2.5 ms (Low)", "5 ms (Bass / Baritone)", "10 ms (Stable)"}};
+inline constexpr std::array<const char*,5> latencyNames{{"Legacy matched", "0 ms (Zero)", "1 ms (Ultra)", "2.5 ms (Low)", "5 ms (Bass / Baritone)"}};
+// Preserve serialized choice normalization. The retired host slot maps to Bass.
+inline constexpr std::array<const char*,6> latencyHostLabels{{"Legacy matched", "0 ms (Zero)", "1 ms (Ultra)", "2.5 ms (Low)", "5 ms (Bass / Baritone)", "5 ms (retired alias)"}};
 inline constexpr int interactiveLatencyProfile(int value) noexcept {
     return value<=0?3:std::min(value,int(latencyNames.size())-1);
 }
-inline constexpr std::array<double,6> latencyTargets{{-1.,0.,1.,2.5,5.,10.}};
+inline constexpr std::array<double,5> latencyTargets{{-1.,0.,1.,2.5,5.}};
 inline bool graphEditsSupported(int mode) noexcept { return mode==0; }
 struct Telemetry { float hz=0, confidence=0, cents=0; int target=-1; bool pending=false; };
 
@@ -99,7 +101,7 @@ public:
         lockedMode_=profile_==0?-1:std::clamp(selectedEngine,0,modeCount-1);
         const double requestedMs=latencyTargets[size_t(profile_)];
         const bool extended=nativeQuality_ && profile_>=4;
-        const double miniMs=profile_==0?1.5:std::clamp(requestedMs,1.5,extended?10.0:3.0);
+        const double miniMs=profile_==0?1.5:std::clamp(requestedMs,1.5,extended?5.0:3.0);
         snapMs_=profile_==0?2.5:requestedMs;
         meta_=std::make_unique<MetaTest>();meta_->prepare(rate_,miniMs,extended);
         meta_->setFastRatioResponseEnabled(recordingResponse_ && profile_>=1 && profile_<=3);
@@ -110,7 +112,7 @@ public:
 #if defined(SKELLY_PLAYGROUND_FULL) && SKELLY_PLAYGROUND_FULL
         (void)maxBlockSize;
         inspired_=std::make_unique<autotune::SkellyFusionEngine>();inspired_->prepare(rate_,70.f,1000.f);
-        inspiredQuality_=nativeQuality_ && profile_==5 && lockedMode_==3;
+        inspiredQuality_=false;
         autotune::Settings ms;ms.lowLatency=!inspiredQuality_;ms.ultraLowLatency=ms.lowLatency;ms.strictRealtime=true;
         inspired_->setSettings(ms);inspired_->reset();native_[3]=inspired_->latencySamples();
 #else
@@ -176,7 +178,7 @@ public:
             std::array<float,128> pitchPeriod{};
             render(q,channels,n,p,manualHere?manual:-1,pitchValid.data(),pitchPeriod.data());
             const int pad=common_-native_[size_t(active_)];
-            const double levelStrength=levelTrial_>=0.?levelTrial_:(active_==3&&profile_==3&&(finalListeningPolicy_||finalTrial_>=0)? .8*midrangeWeight(p.speedMs):0.);
+            const double levelStrength=levelTrial_>=0.?levelTrial_:(active_==3&&qualityPolicyActive()? std::max(.8*midrangeWeight(p.speedMs),.6*std::clamp(1.-double(p.speedMs)/8.,0.,1.)):0.);
             for(int i=0;i<n;++i){
                 if(requested!=active_||warm_>0)fadePosition_=std::max(0,fadePosition_-1);
                 else fadePosition_=std::min(fadeSamples_,fadePosition_+1);
@@ -225,7 +227,7 @@ public:
                 }
                 // Classic and Crystal are immutable listening references.
                 if(active_!=1 && active_!=2){pitchValidHistory_[size_t(cursor_)]=pitchValid[size_t(i)];pitchPeriodHistory_[size_t(cursor_)]=pitchPeriod[size_t(i)];}
-                if((dynamicsCandidate_ || (listeningPromotion_ && profile_==3 && (active_==0||active_==3))) && active_!=1 && active_!=2){
+                if((dynamicsCandidate_ || (listeningPolicyActive() && (active_==0||active_==3))) && active_!=1 && active_!=2){
                     const double strength=active_==0?1.:.75;
                     if(!dynamicsCandidate_ && active_==3){
                         float old[2]{alignedWet[0],alignedWet[1]};
@@ -260,7 +262,7 @@ public:
                     const double period=pitchPeriodHistory_[size_t(wr)];
                     transferAir_.process(alignedDry,alignedWet,channels,period,voiced,std::clamp((double(blend)-.90)*10.,0.,1.),.8);
                 }
-                if((active_==3&&profile_==3&&(finalListeningPolicy_||finalTrial_>=0))||(levelTrial_>0.&&active_==0)){
+                if((active_==3&&qualityPolicyActive())||(levelTrial_>0.&&active_==0)){
                     const double eligibility=!dryOnly&&pitchValidHistory_[size_t(wr)]?std::clamp((double(blend)-.90)*10.,0.,1.):0.;
                     alignedLevel_.process(alignedDry,alignedWet,channels,eligibility,levelStrength);
                 }
@@ -318,10 +320,12 @@ private:
         else inspired_->reset();
 #endif
     }
+    bool qualityPolicyActive() const noexcept {return profile_>=1&&profile_<=4&&(finalListeningPolicy_||(profile_==3&&finalTrial_>=0));}
+    bool listeningPolicyActive() const noexcept {return listeningPromotion_&&(profile_==3||qualityPolicyActive());}
     unsigned transferFlags() const noexcept {
         if(active_!=0&&active_!=3)return 0;
         if(transferTrial_>=0)return unsigned(transferTrial_);
-        return profile_==3&&(finalListeningPolicy_||finalTrial_>=0)?(active_==0?3u:2u):0u;
+        return qualityPolicyActive()?(active_==0?3u:2u):0u;
     }
     static double midrangeWeight(double ms) noexcept {
         return std::clamp(std::min(ms/10.,(100.-ms)/75.),0.,1.);
@@ -333,25 +337,30 @@ public:
     }
 private:
     unsigned finalFlags() const noexcept {
-        if(profile_!=3||active_<0||active_==1||active_==2)return 0;
+        if(!qualityPolicyActive()||active_<0||active_==1||active_==2)return 0;
         return finalTrial_>=0?unsigned(finalTrial_):finalListeningPolicy_?finalListeningFlags[size_t(active_)]:0u;
     }
     void render(float* const* io,int channels,int frames,Parameters p,int manual,uint8_t* pitchValid,float* pitchPeriod) {
         const unsigned flags=finalFlags();
-        const bool finalFast=profile_==3&&(finalListeningPolicy_||finalTrial_>=0);
+        const bool finalFast=qualityPolicyActive();
         const double hardFade=std::clamp(1.-double(p.speedMs)/8.,0.,1.);
         const bool phase=phaseContinuityCandidate_||(flags&1u);
         const bool compact=synthesisCandidate_||(flags&2u);
         const float hostSpeed=p.speedMs;
         if(motionCandidate_&&active_!=1&&active_!=2)p.speedMs=skelly::challengerSpeed(p.speedMs,active_);
-        else if(listeningPromotion_&&profile_==3)p.speedMs=skelly::listeningSpeed(p.speedMs,active_);
+        else if(listeningPolicyActive())p.speedMs=skelly::listeningSpeed(p.speedMs,active_);
         if(flags&4u)p.speedMs=finalMotionSpeed(hostSpeed,p.speedMs,active_);
         const bool transferDefault=transferTrial_<0&&transferFlags()!=0;
         const double mid=transferDefault?midrangeWeight(hostSpeed):0.;
-        const bool qualityPolicy=profile_==3&&(finalListeningPolicy_||finalTrial_>=0);
-        if(active_==3)p.speedMs*=float(1.-midrangeWeight(hostSpeed)*(1.-(nativeMotionTrial_>=0.?nativeMotionTrial_:qualityPolicy?.85:1.)));
+        const bool qualityPolicy=qualityPolicyActive();
+        if(active_==3)p.speedMs*=float(1.-midrangeWeight(hostSpeed)*(1.-(nativeMotionTrial_>=0.?nativeMotionTrial_:qualityPolicy?.85-.15*std::clamp(1.-std::abs(double(hostSpeed)-10.)/10.,0.,1.):1.)));
         if(active_==0)p.speedMs*=float(transferMotion_>=0.?transferMotion_:1.-(qualityPolicy?.6:.5)*mid);
-        if(active_==0){meta_->setAdaptiveAgeTrial(ageTrial_>=0.?ageTrial_:qualityPolicy?refinementAge(hostSpeed):0.);meta_->setYoungGrainTrial(youngGrainTrial_>=0.?youngGrainTrial_:qualityPolicy?.2*midrangeWeight(hostSpeed)+.35*std::clamp((double(hostSpeed)-25.)/75.,0.,1.):0.);meta_->setTransferOverlap((transferFlags()&1u)?.8:0.);meta_->setCompactGrainWeight(transferGrain_>=0.?transferGrain_:compact?1.:std::max(.75*mid,measuredGrainPromotion_&&profile_==3?measuredMetaGrain(hostSpeed):0.));meta_->setPhaseContinuityCandidate(phase);meta_->setTrajectoryCandidate(finalFast?std::max(1.3*hardFade,(midTrajectoryTrial_>=0.?midTrajectoryTrial_:1.5)*midrangeWeight(hostSpeed)):0.);meta_->setParameters(p.pitchClasses,p.referenceA,p.amount,p.speedMs,0.,1.);meta_->setManualTargetMidi(manual);meta_->process(io,channels,frames,false,pitchValid,pitchPeriod);
+        if(active_==0){
+            // The shortest profiles have a younger dry tap; use the tested
+            // extra age reduction there. Bass retains its longer floor.
+            const double age=refinementAge(hostSpeed)+(profile_==1||profile_==2?.10*std::clamp(double(hostSpeed)/10.,0.,1.):profile_==4?.10*midrangeWeight(hostSpeed):0.);
+            const double young=.2*midrangeWeight(hostSpeed)+.35*std::clamp((double(hostSpeed)-25.)/75.,0.,1.)+(profile_==3?.25*std::clamp(1.-std::abs(double(hostSpeed)-25.)/15.,0.,1.):0.);
+            meta_->setAdaptiveAgeTrial(ageTrial_>=0.?ageTrial_:qualityPolicy?age:0.);meta_->setYoungGrainTrial(youngGrainTrial_>=0.?youngGrainTrial_:qualityPolicy?young:0.);meta_->setTransferOverlap((transferFlags()&1u)?.8:0.);meta_->setCompactGrainWeight(transferGrain_>=0.?transferGrain_:compact?1.:std::max(.75*mid,measuredGrainPromotion_&&(profile_==3||qualityPolicyActive())?measuredMetaGrain(hostSpeed):0.));meta_->setPhaseContinuityCandidate(phase);meta_->setTrajectoryCandidate(finalFast?std::max(1.3*hardFade,(midTrajectoryTrial_>=0.?midTrajectoryTrial_:1.5)*midrangeWeight(hostSpeed)):0.);meta_->setParameters(p.pitchClasses,p.referenceA,p.amount,p.speedMs,0.,1.);meta_->setManualTargetMidi(manual);meta_->process(io,channels,frames,false,pitchValid,pitchPeriod);
             const double target=meta_->targetHz();telemetry_={float(meta_->detectedHz()),float(meta_->lastConfidence()),float(meta_->estimatedOutputCorrectionCents()),target>0?int(std::lround(69+12*std::log2(target/p.referenceA))):-1,false};return;}
         if(active_<3){snap::Params s;s.mode=active_-1;s.latencyMs=snapMs_;s.mask=p.pitchClasses;s.refHz=p.referenceA;s.amount=p.amount;s.retuneMs=p.speedMs;s.minHz=80.;
             snap_->setParams(s);snap_->process(io,channels,frames);const auto t=snap_->telemetry();telemetry_={t.voiced?t.inHz:0.f,t.conf,float(1200*std::log2(std::max(1e-6,snap_->currentRatio()))),t.voiced?t.targetNote:-1,false};return;}
@@ -359,7 +368,7 @@ private:
         std::array<bool,12> mask{};for(int i=0;i<12;++i)mask[size_t(i)]=(p.pitchClasses&(1u<<i))!=0;
         autotune::Settings s;s.key=0;s.scale=autotune::Scale::Custom;s.customScale=mask;s.referenceHz=p.referenceA;s.retuneMs=p.speedMs;s.strength=p.amount;
         s.lowLatency=!inspiredQuality_;s.ultraLowLatency=s.lowLatency;s.strictRealtime=true;s.snapLive=false;s.noteConfirmMs=motionCandidate_&&p.speedMs>2.f&&p.speedMs<45.f?5.f:10.f;
-        if(!motionCandidate_&&listeningPromotion_&&profile_==3)s.noteConfirmMs=10.f-5.f*skelly::inspiredPromotionWeight(hostSpeed);
+        if(!motionCandidate_&&listeningPolicyActive())s.noteConfirmMs=10.f-5.f*skelly::inspiredPromotionWeight(hostSpeed);
         if(compact&&profile_<=3)s.noteConfirmMs=std::min(s.noteConfirmMs,6.f);
         if(finalFast&&active_==3)s.noteConfirmMs=std::min(s.noteConfirmMs,float(10.-4.*hardFade));
         // The pinned native adapter actually maps snapLive to its own

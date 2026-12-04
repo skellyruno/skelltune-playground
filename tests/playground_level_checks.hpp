@@ -67,7 +67,7 @@ inline void run(int fs){
     require(trajectory.predict(70.025,70,.5,.002,.008,1.)==0.,"trajectory accepted unreliable pitch");
     // Explicit higher-delay profiles now spend their existing host budget
     // on native synthesis instead of padding. All lower profiles are frozen.
-    for(int profile=0;profile<6;++profile){
+    for(int profile=0;profile<int(skelly::playground::latencyNames.size());++profile){
         skelly::playground::Bank legacy,quality;
         legacy.setNativeQualityEnabled(false);
         legacy.prepare(fs,2,127,profile,0);quality.prepare(fs,2,127,profile,0);
@@ -77,12 +77,12 @@ inline void run(int fs){
     }
 #if defined(SKELLY_PLAYGROUND_FULL) && SKELLY_PLAYGROUND_FULL
     {skelly::playground::Bank legacy,quality;legacy.setNativeQualityEnabled(false);
-     legacy.prepare(fs,2,127,5,3);quality.prepare(fs,2,127,5,3);
-     require(quality.nativeLatency(3)>legacy.nativeLatency(3)&&quality.latencySamples()==legacy.latencySamples(),"MetaTune quality must use existing 10ms budget");}
+     legacy.prepare(fs,2,127,4,3);quality.prepare(fs,2,127,4,3);
+     require(quality.nativeLatency(3)==legacy.nativeLatency(3)&&quality.latencySamples()==legacy.latencySamples(),"MetaTune 5ms profile changed native latency");}
 #endif
     // Previously the entire wet block inherited its final pitch flag. Use
     // voice/silence transitions to check the exact same audio at odd sizes.
-    for(int mode:{0})for(int profile:{1,3,5}){
+    for(int mode:{0})for(int profile:{1,2,3,4}){
         const int n=fs;std::vector<float> src(n);double phase=0.;
         for(int i=0;i<n;++i){double t=double(i)/fs;phase+=2*skelly::kPi*(225.+15.*std::sin(2*skelly::kPi*5.*t))/fs;double v=std::fmod(t,.25);double env=std::clamp(std::min((v-.025)*120.,(.19-v)*120.),0.,1.);src[i]=float(env*(.13*std::sin(phase)+.035*std::sin(2*phase+.2)));}
         auto render=[&](int block){skelly::playground::Bank b;b.prepare(fs,2,127,profile,mode);auto l=src,r=src;for(auto& x:r)x*=-.7f;skelly::Parameters p;p.speedMs=10;p.pitchClasses=1u<<9;for(int i=0;i<n;i+=block){float* io[]={l.data()+i,r.data()+i};b.process(io,2,std::min(block,n-i),p,mode);}return std::make_pair(l,r);};
@@ -93,7 +93,7 @@ inline void run(int fs){
     // wet output on a moving pitch with silence and stereo polarity.
     for(int mode:{0,3}){
         if(mode>=skelly::playground::modeCount)continue;
-        for(int profile:{1,3,5})for(float speed:{0.f,10.f,100.f}){
+        for(int profile:{1,2,3,4})for(float speed:{0.f,10.f,100.f}){
             const int n=fs/2;std::vector<float> src(n);double phase=0.;
             for(int i=0;i<n;++i){double t=double(i)/fs;phase+=2*skelly::kPi*(235.+20.*std::sin(2*skelly::kPi*5.*t))/fs;
                 const double env=std::clamp(std::min((t-.02)*100.,(.46-t)*100.),0.,1.);
@@ -106,7 +106,7 @@ inline void run(int fs){
                 for(int i=0;i<n;++i)require(std::isfinite(l[i])&&std::isfinite(r[i])&&std::abs(l[i])<1.f&&std::abs(r[i])<1.f,"recording response invalid output");
                 return std::make_pair(l,r);};
             const bool changed=render(false)!=render(true);
-            if(profile==5||speed>=50.f||(mode==3&&speed==0.f))require(!changed,"recording response changed protected setting");
+            if(profile==4||speed>=50.f||(mode==3&&speed==0.f))require(!changed,"recording response changed protected setting");
             else if(mode==0)require(changed,"META recording response did not activate");
         }
     }
@@ -118,8 +118,8 @@ inline void run(int fs){
         auto render=[&](bool enabled){skelly::playground::Bank b;b.setListeningPromotion(enabled);b.setMeasuredGrainPromotion(enabled);b.setFinalListeningPolicy(enabled);b.setFinalTrial(enabled?15u:0u);b.setSynthesisCandidate(enabled);b.setPhaseContinuityCandidate(enabled);b.setEnvelopeCandidate(enabled);b.setAdaptiveVowelCandidate(enabled?.65:0.);b.setMotionCandidate(enabled);b.setDynamicsCandidate(enabled);b.setWetLevelRecoveryEnabled(enabled);b.setNativeQualityEnabled(enabled);b.setOvershootBalanceEnabled(enabled);b.setRecordingResponseEnabled(enabled);b.prepare(fs,2,127,profile,mode);auto l=src,r=src;for(auto& x:r)x*=-.7f;skelly::Parameters p;p.speedMs=10;p.pitchClasses=1u<<9;for(int i=0;i<n;i+=127){p.mix=i<n/2?1.f:.5f;float* io[]={l.data()+i,r.data()+i};b.process(io,2,std::min(127,n-i),p,mode);}return std::make_pair(l,r);};
         require(render(false)==render(true),"Classic/Crystal reference changed");
     }
-    for(int mode=0;mode<skelly::playground::modeCount;++mode){
-        skelly::playground::Bank final;final.setListeningPromotion(true);final.setMeasuredGrainPromotion(true);final.setFinalListeningPolicy(true);final.prepare(fs,2,127,3,mode);
+    for(int profile=1;profile<int(skelly::playground::latencyNames.size());++profile)for(int mode=0;mode<skelly::playground::modeCount;++mode){
+        skelly::playground::Bank final;final.setListeningPromotion(true);final.setMeasuredGrainPromotion(true);final.setFinalListeningPolicy(true);final.prepare(fs,2,127,profile,mode);
         const int latency=final.latencySamples();const int n=fs/2;std::vector<float> l(n),r(n);double phase=0.;
         for(int i=0;i<n;++i){const double t=double(i)/fs;phase+=2*skelly::kPi*(220.+15.*std::sin(2*skelly::kPi*5.*t))/fs;l[i]=float(.16*std::sin(phase)+.03*std::sin(2*phase));r[i]=-.7f*l[i];}
         skelly::Parameters p;p.pitchClasses=2773;
@@ -127,6 +127,6 @@ inline void run(int fs){
         for(int i=0;i<n;++i)require(std::isfinite(l[i])&&std::isfinite(r[i])&&std::abs(l[i])<1.f&&std::abs(r[i])<1.f,"final speed automation finite/headroom");
         require(final.latencySamples()==latency,"final speed automation changed PDC");
     }
-    std::cout<<fs<<" PASS: bounded wet recovery and 12 frozen Classic/Crystal profile pairs\n";
+    std::cout<<fs<<" PASS: bounded wet recovery and 10 frozen Classic/Crystal profile pairs\n";
 }
 } // namespace level_checks

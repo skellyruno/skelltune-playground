@@ -179,8 +179,8 @@ jobs:
             }
           }
           Remove-Item Env:SKELLY_PLAYGROUND_LATENCY_PROFILE
-          # Native quality A/B with the same 10ms host budget.
-          $env:SKELLY_PLAYGROUND_LATENCY_PROFILE = '5'
+          # Native quality A/B with the same 5ms host budget.
+          $env:SKELLY_PLAYGROUND_LATENCY_PROFILE = '4'
           foreach ($mode in @(2,3,4,6)) {
             $env:SKELLY_PLAYGROUND_MODE = "$mode"
             foreach ($speed in @(0,25)) {
@@ -253,6 +253,8 @@ jobs:
           $exe = Get-ChildItem build-play -Recurse -File -Filter "SkellyPlaygroundFullRender.exe" | Select-Object -First 1
           python tools/final_challenger_sweep.py --verify --exe "$($exe.FullName)" --source benchmark/v33/raw_levelmatched_20-28.wav --out final-comparison
           if ($LASTEXITCODE -ne 0) { throw "Final listening policy hash mismatch" }
+          python tools/verify_playground_profiles.py --exe "$($exe.FullName)" --source benchmark/v33/raw_levelmatched_20-28.wav --out final-comparison/ALL-LATENCY-PROFILES.csv
+          if ($LASTEXITCODE -ne 0) { throw "All-profile validation failed" }
           foreach ($target in @("SkellyPlaygroundFullBankTest.exe","SkellyPlaygroundFullMixTest.exe","SkellyPlaygroundFullAttackTest.exe","SkellyPlaygroundFullRecoveryTest.exe","SkellyPlaygroundSmoke.exe")) {
             $test = Get-ChildItem build-play -Recurse -File -Filter $target | Select-Object -First 1
             if (!$test) { throw "Missing $target" }
@@ -316,6 +318,7 @@ jobs:
           Copy-Item -LiteralPath $bundles[0].FullName -Destination $stage -Recurse
           Copy-Item -LiteralPath docs/PITCH_PLAYGROUND.md -Destination $stage
           Copy-Item -LiteralPath final-comparison/FINAL-NUMBERS.csv -Destination $stage
+          Copy-Item -LiteralPath final-comparison/ALL-LATENCY-PROFILES.csv -Destination $stage
           Copy-Item -LiteralPath final-comparison/FINAL-NUMBERS.json -Destination $stage
           Copy-Item -LiteralPath final-comparison/selection.json -Destination $stage
           Copy-Item -LiteralPath dsp/FinalListeningPolicy.hpp -Destination $stage
@@ -330,7 +333,7 @@ jobs:
           Exact source and dependency revisions: SOURCE-REVISIONS.txt.
           The complete corresponding source archive accompanies this bundle.
           Install the complete VST3 bundle in a backup FL Studio project.
-          0ms retune = fast; 100ms retune = slow. Select latency directly;
+          0ms retune = fast; 100ms retune = slow. Four active latency choices: 0, 1, 2.5, 5ms; retired 10ms states migrate to 5ms. Select latency directly;
           actual engine minimum and host delay are reported. Graph editing is
           supported by META. Legacy host choice slots map to surviving engines.
           '@ | Set-Content -LiteralPath (Join-Path $stage 'README-RESEARCH-LISTENING.txt') -Encoding utf8

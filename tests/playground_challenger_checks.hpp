@@ -6,6 +6,7 @@ namespace challenger_checks {
 inline void require(bool ok,const char* msg){if(!ok){std::cerr<<"FAIL: "<<msg<<'\n';std::exit(1);}}
 inline void run(){
  using namespace skelly::playground;
+ require(latencyNames.size()==5&&latencyHostLabels.size()==6&&latencyTargets.back()==5.&&interactiveLatencyProfile(5)==4&&interactiveLatencyProfile(0)==3,"retired latency migration");
  require(fromLegacySlot(0)==0&&fromLegacySlot(1)==0&&toLegacySlot(0)==2,"retired slot migration");
  for(int mode=0;mode<modeCount;++mode)require(fromLegacySlot(toLegacySlot(mode))==mode,"legacy mapping");
  require(!graphEditsSupported(1)&&!graphEditsSupported(2)&&graphEditsSupported(0),"edit routing");
