@@ -31,13 +31,13 @@ int main(){
     if(!selector||selector->getNumItems()!=skelly::playground::modeCount)return 3;
     auto* param=p->parameters().getParameter("playgroundEngine");
     if(!param)return 4;
-    if(skelly::playground::fromLegacySlot(0)!=0||skelly::playground::fromLegacySlot(5)!=2)return 51;
+    if(skelly::playground::fromLegacySlot(0)!=0||skelly::playground::fromLegacySlot(1)!=0||skelly::playground::fromLegacySlot(5)!=1)return 51;
     for(int i=0;i<skelly::playground::modeCount;++i)if(skelly::playground::fromLegacySlot(skelly::playground::toLegacySlot(i))!=i)return 52;
     juce::MidiBuffer midi;
     double phase=0;
     for(int mode=0;mode<skelly::playground::modeCount;++mode){
         selector->setSelectedId(mode+1,juce::sendNotificationSync);
-        if(p->playgroundMode()!=mode||p->playgroundRenderMode()!=mode||p->graphEditsSupported()!=(mode<2))return 5;
+        if(p->playgroundMode()!=mode||p->playgroundRenderMode()!=mode||p->graphEditsSupported()!=(mode==0))return 5;
         for(int k=0;k<400;++k){
             juce::AudioBuffer<float> b(2,128);
             for(int i=0;i<128;++i){phase+=2*skelly::kPi*225./48000.;const float x=float(.18*std::sin(phase)+.04*std::sin(2*phase));b.setSample(0,i,x);b.setSample(1,i,.8f*x);}
@@ -74,8 +74,8 @@ int main(){
     graph->onClick();
     if(editor->getHeight()!=700)return 17;
     auto* latency=dynamic_cast<juce::ComboBox*>(editor->findChildWithID("skelly.latencyProfile"));
-    if(!latency||!latency->onChange||latency->getNumItems()!=5||editor->findChildWithID("skelly.latencyApply"))return 18;
-    if(latency->getBounds().getHeight()<22||latency->getItemId(0)!=2||latency->getItemId(4)!=6)return 19;
+    if(!latency||!latency->onChange||latency->getNumItems()!=4||editor->findChildWithID("skelly.latencyApply"))return 18;
+    if(latency->getBounds().getHeight()<22||latency->getItemId(0)!=2||latency->getItemId(3)!=5)return 19;
     LatencyPlayhead host;p->setPlayHead(&host);
     LatencyListener listener;p->addListener(&listener);
     host.playing=true;juce::AudioBuffer<float> frame(2,128);frame.clear();p->processBlock(frame,midi);
@@ -104,7 +104,14 @@ int main(){
     latency->setSelectedId(4,juce::sendNotificationSync);
     if(p->getLatencySamples()!=120||p->playgroundAppliedProfile()!=3)return 26;
     p->setStateInformation(latencyState.getData(),int(latencyState.getSize()));
-    if(p->playgroundProfile()!=5||p->playgroundNeedsApply()||p->getLatencySamples()!=480)return 28;
+    if(p->playgroundProfile()!=4||p->playgroundNeedsApply()||p->getLatencySamples()!=240)return 28;
+    // Retired 10ms retains its normalized host slot and restores as 5ms.
+    auto retired=juce::AudioProcessor::getXmlFromBinary(latencyState.getData(),int(latencyState.getSize()));
+    if(!retired)return 53;
+    for(auto* child:retired->getChildIterator())if(child->getStringAttribute("id")=="playgroundLatencyProfile")child->setAttribute("value",5);
+    juce::MemoryBlock retiredState;juce::AudioProcessor::copyXmlToBinary(*retired,retiredState);
+    p->setStateInformation(retiredState.getData(),int(retiredState.getSize()));
+    if(p->playgroundProfile()!=4||p->playgroundNeedsApply()||p->getLatencySamples()!=240||latency->getSelectedId()!=5)return 54;
     // Old matched-state index 0 is still accepted, mapped to Snap's default.
     auto xml=juce::AudioProcessor::getXmlFromBinary(latencyState.getData(),int(latencyState.getSize()));
     if(!xml)return 29;

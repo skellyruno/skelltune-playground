@@ -156,9 +156,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout SkellyTuneRealtimeProcessor:
     juce::StringArray engines;
     for(int i=0;i<skelly::playground::legacySlotCount;++i)engines.add(skelly::playground::legacyLabels[size_t(i)]);
     layout.add(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID{"playgroundEngine",1},"Playground Engine",engines,1));
+        juce::ParameterID{"playgroundEngine",1},"Playground Engine",engines,2));
     juce::StringArray profiles;
-    for(const auto* name:skelly::playground::latencyNames)profiles.add(name);
+    for(const auto* name:skelly::playground::latencyHostLabels)profiles.add(name);
     layout.add(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{"playgroundLatencyProfile",1},"Latency",profiles,3,
         juce::AudioParameterChoiceAttributes{}.withAutomatable(false)));
@@ -177,6 +177,8 @@ void SkellyTuneRealtimeProcessor::prepareToPlay(double sampleRate, int maxBlockS
     doubleScratch_.setSize(2, juce::jlimit(1, 16384, maxBlockSize), false, true, false);
 #if defined(SKELLY_PITCH_PLAYGROUND) && SKELLY_PITCH_PLAYGROUND
     playground_.setListeningPromotion(true);
+    playground_.setMeasuredGrainPromotion(true);
+    playground_.setFinalListeningPolicy(true);
     playground_.prepare(sampleRate,std::max(1,getTotalNumInputChannels()),maxBlockSize,playgroundProfile(),playgroundMode());
     playgroundFormant_.prepare(sampleRate,true);
     playgroundPlaying_.store(false);
@@ -243,6 +245,8 @@ bool SkellyTuneRealtimeProcessor::applyPlaygroundLatency() {
     // A transport change is not a reason to reject the selection.
     skelly::playground::Bank next;
     next.setListeningPromotion(true);
+    next.setMeasuredGrainPromotion(true);
+    next.setFinalListeningPolicy(true);
     try { next.prepare(rate,channels,block,profile,mode); }
     catch(...) { return false; }
     {
@@ -607,8 +611,8 @@ void SkellyTuneRealtimeProcessor::setStateInformation(const void* data, int byte
         if(id=="playgroundLatencyProfile"){
             const auto value=decodeSavedNumber(source.getProperty("value"));
             auto target=safeState.getChildWithProperty(juce::Identifier("id"),id);
-            if(value&&target.isValid()&&std::floor(*value)==*value&&*value>=0&&*value<double(skelly::playground::latencyNames.size())){
-                // Old matched sessions migrate to Snap's default 2.5ms.
+            if(value&&target.isValid()&&std::floor(*value)==*value&&*value>=0&&*value<double(skelly::playground::latencyHostLabels.size())){
+                // Matched sessions migrate to 2.5ms; retired 10ms migrates to 5ms.
                 target.setProperty("value",skelly::playground::interactiveLatencyProfile(int(*value)),nullptr);++restored;
             }
             continue;

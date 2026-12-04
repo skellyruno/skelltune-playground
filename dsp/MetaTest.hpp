@@ -29,6 +29,7 @@
 
 #include "RealtimeTuner.hpp"   // CausalPitchTracker (optional working detector)
 #include "PhaseCrossfadeLut.hpp"
+#include "PhaseContinuity.hpp"
 #include <algorithm>
 #include <array>
 #include <cfloat>
@@ -99,6 +100,7 @@ public:
         attackMarks_.fill(0);
         smooth_ = log_ = std::log2(200.0);
         smoothedCorrectionLog_ = 0.0;
+        trajectory_.reset();
         raw_ = sel_ = conf_ = lastTrustedLag_ = 0.0; period_ = 200.0; ratio_ = 1.0; target_ = 0.0;
         manualTargetMidi_ = -1;
         // Acquire from the first *detected* phrase, not a fixed 240Hz
@@ -114,6 +116,7 @@ public:
         voicedStableHops_ = 0;
         sourceRatio_ = 1.0; sourceBase_ = 0.0; grainGeometryValid_ = false;
         phaseAlignmentAdjustments_ = 0;
+        transferCorrelation_=1.;
         phaseErrorBefore_ = phaseErrorAfter_ = 0.0;
         tracker_.reset(); stereoRouter_.reset(); est_ = {};
         for (int l = 0; l < kLanes; ++l) { pos_[l] = out_[l] = 0.0; fade_[l] = flen_[l] = 0; }
@@ -163,7 +166,19 @@ public:
     void setPhaseAlignedGrainsEnabled(bool on) noexcept { phaseAlignedGrains_ = on; }
     // Playground recording profiles only. Default standalone remains exact.
     void setFastRatioResponseEnabled(bool on) noexcept { fastRatioResponse_=on; }
-    void setCompactGrainCandidate(bool on) noexcept { compactGrain_=on; }
+    void setAdaptiveAgeTrial(double strength) noexcept {adaptiveAgeTrial_=std::isfinite(strength)?std::clamp(strength,0.,1.):0.;}
+    // Near-unity correction does not need an unnecessarily old source grain.
+    // Preserve a longer analysis geometry on low fundamentals and large shifts.
+    static double adaptiveGrainFactor(double ratio,double hz,double strength) noexcept {
+        if(!std::isfinite(ratio)||!std::isfinite(hz)||!std::isfinite(strength)||strength<=0.||hz<=0.)return 1.;
+        return 1.-std::clamp(strength,0.,1.)*std::clamp(1.-std::abs(ratio-1.)*9.,0.,1.)*std::clamp((hz-75.)/100.,.35,1.);
+    }
+    void setYoungGrainTrial(double value) noexcept {youngGrainTrial_=std::clamp(value,0.,1.);}
+    void setTransferOverlap(double amount) noexcept {transferOverlap_=std::clamp(amount,0.,1.);}
+    void setCompactGrainCandidate(bool on) noexcept { compactGrain_=on?1.:0.; }
+    void setCompactGrainWeight(double weight) noexcept { compactGrain_=std::clamp(weight,0.,1.); }
+    void setPhaseContinuityCandidate(bool on) noexcept { phaseContinuityCandidate_=on; }
+    void setTrajectoryCandidate(double strength) noexcept {trajectoryStrength_=std::clamp(strength,0.,1.5);if(trajectoryStrength_==0.)trajectory_.reset();}
     // Pure deterministic comparison probe for the exact same alignment
     // routine used by the live engine; requires a valid PCM history.
     static double probeAlignedHead(const float* history, double previousHead,
@@ -224,7 +239,7 @@ public:
     }
     int tableCount() const { return count_; }
 
-    void process(float* const* io, int lanes, int frames, bool bypass = false, uint8_t* pitchValid=nullptr) {
+    void process(float* const* io, int lanes, int frames, bool bypass = false, uint8_t* pitchValid=nullptr,float* pitchPeriod=nullptr) {
         // A host can probe an unprepared instance with zero frames or
         // channels. Reject missing planar pointers before dereferencing.
         if(frames<=0 || lanes<=0 || io==nullptr)return;
@@ -244,7 +259,7 @@ public:
         }
         wasBypassed_=bypass;
         if (!bypass && tableDirty_) buildTable();
-        const double grain = std::max(1.0, (compactGrain_?1.15:2.0) - lowLatency_);
+        const double grain = std::max(1.0, (2.-.85*compactGrain_) - lowLatency_)*(1.-.48*youngGrainTrial_);
         // The grain's source age varies with pitch. Use the existing ring's
         // exact host-aligned 3ms dry tap for silence/consonants, with smooth
         // voiced-entry/exit transitions and no realtime allocations.
@@ -261,6 +276,7 @@ public:
         for (int i = 0; i < frames; ++i) {
             // No uint32 rollover at ~24h on long live sessions.
             if(pitchValid) pitchValid[i]=0;
+            if(pitchPeriod) pitchPeriod[i]=0.f;
             const uint64_t w = w_;
             const float input0 = lanes > 0 ? io[0][i] : 0.0f;
             // Host audio is untrusted: one NaN in the grain ring can poison
@@ -324,6 +340,7 @@ public:
             ++fresh_;
             analyse();
             if(pitchValid) pitchValid[i]=raw_>0.0 || (detectedVoiced_ && lastTrustedLag_>0.0);
+            if(pitchPeriod) pitchPeriod[i]=float(lastTrustedLag_>0.?lastTrustedLag_:raw_);
 
             const double pin = period_;
             const double pt = sel_ > 0.0 ? sel_ : pin;
@@ -343,7 +360,7 @@ public:
             // plus interpolation margin, irrespective of note or rate.
             const double requiredBase = std::max(
                 double(dryDelaySamples_) + kFloor + 4.0,
-                grain * pt + kFloor);
+                grain * pt * adaptiveGrainFactor(rawRatio,double(sr_)/cycle,adaptiveAgeTrial_) + kFloor);
             if (!grainGeometryValid_) {
                 sourceRatio_ = rawRatio;
                 sourceBase_ = requiredBase;
@@ -370,6 +387,7 @@ public:
             if (wetBlend_ < 1.0e-9) wetBlend_ = 0.0;
 
             const double audibleWet=wetBlend_*(1.0-attackDryBlend_);
+            float baseline[2]{};
             for (int l = 0; l < lanes; ++l) {
                 if (flen_[l] == 0) {
                     pos_[l] = out_[l] = double(w) - base - cycle;
@@ -397,7 +415,7 @@ public:
                         double before=0.0, after=0.0;
                         const double selected = alignHead(ring_[0].data(),
                             oldHead, proposed, radius, limit,&before,&after,
-                            lanes == 2 ? ring_[1].data() : nullptr);
+                            lanes == 2 ? ring_[1].data() : nullptr,phaseContinuityCandidate_,cycle);
                         sharedPhaseAdjustment = selected - proposed;
                         // Reuse identical phase comparisons from alignment.
                         phaseErrorBefore_ += before;
@@ -408,10 +426,20 @@ public:
                     // One common phase offset for stereo; independent
                     // per-channel search would shift stereo width/phase.
                     pos_[l] = proposed + sharedPhaseAdjustment;
+                    if(l==0 && transferOverlap_>0.){
+                        double xx=1.e-12,yy=1.e-12,xy=0.;
+                        const int count=std::clamp(int(std::lround(cycle*.16)),16,72);
+                        for(int j=0;j<count;j+=2)for(int c=0;c<lanes;++c){
+                            const double x=tap(ring_[c].data(),oldHead-j,true);
+                            const double y=tap(ring_[c].data(),pos_[l]-j,true);
+                            xx+=x*x;yy+=y*y;xy+=x*y;
+                        }
+                        transferCorrelation_=xx<1.e-8||yy<1.e-8?1.:std::clamp(xy/std::sqrt(xx*yy),-.85,1.);
+                    }
                     ++grainJumps_;
                     if (jumpCrossfadeEnabled_) {
                         const uint32_t length = uint32_t(std::clamp(
-                            std::lround(pt*(compactGrain_?.55:1.)), 16l, 512l));
+                            std::lround(pt*(1.-.45*compactGrain_)*(1.-.35*youngGrainTrial_)), 16l, 512l));
                         flen_[l] = fade_[l] = length;
                         ++grainJumpCrossfades_;
                     } else {
@@ -440,12 +468,21 @@ public:
                 // phase offset changes, but most samples need one cubic tap.
                 const double a = k == 1.0 ? b :
                     tap(ring_[l].data(), out_[l], highQualityInterpolation_);
-                const double wet = a + (b - a) * k;
+                // TESTTUNE's bounded correlation-aware overlap compensation.
+                const double power=(1.-k)*(1.-k)+k*k+2.*transferCorrelation_*k*(1.-k);
+                const double gain=transferOverlap_>0.&&k<1.?1.+transferOverlap_*(std::min(1.28,1./std::sqrt(std::max(.15,power)))-1.):1.;
+                const double rawWet=a+(b-a)*k;
+                const double wet=rawWet*gain;
                 const float dry = ring_[l][(w - dryDelaySamples_) & kRingM];
+                if(transferOverlap_>0.)baseline[l]=float(dry*(1.-audibleWet)+rawWet*audibleWet);
                 io[l][i] = static_cast<float>(dry * (1.0 - audibleWet) +
                                               wet * audibleWet);
                 out_[l] += srat;
                 pos_[l] += srat;
+            }
+            if(transferOverlap_>0.){
+                double peak=0.,old=0.;for(int c=0;c<lanes;++c){peak=std::max(peak,std::abs(double(io[c][i])));old=std::max(old,std::abs(double(baseline[c])));}
+                if(peak>std::max(1.,old)){const double scale=std::max(1.,old)/peak;for(int c=0;c<lanes;++c)io[c][i]=float(io[c][i]*scale);}
             }
             w_ = w + 1;
         }
@@ -626,6 +663,15 @@ private:
             sel_=std::exp2(sl);
             log_=target=sl;
         }
+        if(trajectoryStrength_>0.&&!fileDetector_){
+            if(lag>0.&&conf_>=.80){
+                const double f=double(sr_)/lag;
+                const double age=grainGeometryValid_?std::clamp(double(w_)-pos_[0],double(dryDelaySamples_),double(kRing)/2.):double(dryDelaySamples_);
+                const int note=int(std::lround(69.+12.*(std::log2(double(sr_)/reference_)-log_)));
+                const double delta=trajectory_.predict(69.+12.*std::log2(f/reference_),note,conf_,double(hop)/sr_,tracker_.observationAgeSeconds(f)-age/sr_,trajectoryStrength_);
+                detectedLog-=delta/12.;
+            }else trajectory_.reset();
+        }
         target_ = target;
         const double sm = smoothStep(smoothDetected_ ? detectedLog : target, hop);
         // Smooth the correction, not the detected pitch: changing input
@@ -661,10 +707,29 @@ private:
                             double proposed, int radius,
                             double youngestSafe,
                             double* before=nullptr,double* after=nullptr,
-                            const float* right=nullptr) noexcept {
+                            const float* right=nullptr,bool continuity=false,double cycle=0.) noexcept {
         // Cache the outgoing grain's exact cubic samples once. All
         // candidate offsets share them, including stereo phase scoring.
         // The arithmetic order and mono/stereo weights stay identical.
+        if(continuity){
+            const int lanes=right?2:1;
+            const float* histories[2]={r,right};
+            const int count=std::clamp(int(std::lround(cycle*.20)),12,48);
+            std::array<std::array<float,2>,48> source{};
+            for(int i=0;i<count;++i)for(int l=0;l<lanes;++l)source[size_t(i)][size_t(l)]=tap(histories[l],previous-double(i)*2.,true);
+            const auto score=[&](double head) noexcept {
+                skelly::PhaseContinuity metric;
+                for(int i=0;i<count;++i)for(int l=0;l<lanes;++l)metric.add(l,source[size_t(i)][size_t(l)],tap(histories[l],head-double(i)*2.,true));
+                return metric.cost();
+            };
+            const double original=score(proposed);if(before)*before=original;if(after)*after=original;
+            if(proposed>youngestSafe)return proposed;
+            const int span=std::clamp(radius,0,16);double best=proposed,bestCost=original;
+            const auto penalized=[&](double h) noexcept {return score(h)+.002*std::abs(h-proposed);};
+            for(int off=-span;off<=span;++off){const double h=proposed+off;if(h<30.||h>youngestSafe)continue;const double v=penalized(h);if(v<bestCost){best=h;bestCost=v;}}
+            if(bestCost<original*.94){best=skelly::refinePhase(best,proposed,std::max(30.,proposed-span),std::min(youngestSafe,proposed+span),penalized);if(after)*after=score(best);return best;}
+            return proposed;
+        }
         std::array<std::array<float,2>,12> outgoing{};
         const int lanes=right?2:1;
         const float* histories[2]={r,right};
@@ -743,7 +808,10 @@ private:
     double exitAlpha_ = 1.0 - std::exp(-1.0 / (48000.0 * 0.004));
     double ratioAlpha_ = 1.0 - std::exp(-1.0 / (48000.0 * 0.0025));
     double fastRatioAlpha_ = 1.0 - std::exp(-1.0 / (48000.0 * 0.001));
-    bool fastRatioResponse_=false,compactGrain_=false;
+    bool fastRatioResponse_=false,phaseContinuityCandidate_=false;
+    double compactGrain_=0.;
+    double transferOverlap_=0.,transferCorrelation_=1.,youngGrainTrial_=0.,adaptiveAgeTrial_=0.;
+    PitchTrajectory trajectory_;double trajectoryStrength_=0.;
     double baseAlpha_ = 1.0 - std::exp(-1.0 / (48000.0 * 0.010));
     bool jumpCrossfadeEnabled_ = true;
     bool highQualityInterpolation_ = true;

@@ -30,7 +30,7 @@ public:
     bool hasEditor() const override { return true; }
     const juce::String getName() const override {
 #if defined(SKELLY_PITCH_PLAYGROUND) && SKELLY_PITCH_PLAYGROUND
-        return skelly::playground::modeCount==5?"SkellyTune Playground":"SkellyTune Playground 5";
+        return skelly::playground::modeCount==4?"SkellyTune Playground":"SkellyTune Playground 5";
 #elif defined(SKELLY_META_TEST) && SKELLY_META_TEST
         return "SkellyTune META Lab";
 #elif defined(SKELLY_STUDIO_FAST_PROFILE) && SKELLY_STUDIO_FAST_PROFILE
