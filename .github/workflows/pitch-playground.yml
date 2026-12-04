@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      # Shared detector, synthesis and helper changes must also validate all five.
+      # Shared detector, synthesis and helper changes must also validate all four.
       - dsp/**
       - tests/playground_*.cpp
       - tests/playground_*.hpp
@@ -36,18 +36,18 @@ jobs:
       - run: cmake -S . -B build-play -DSKELLY_META_TEST=ON -DSKELLY_BUILD_PITCH_PLAYGROUND=ON -DSKELLY_SNAP_HEADER="$PWD/recovered/SnapCore.h" -DSKELLY_BUILD_PLUGIN=OFF -DSKELLY_BUILD_DSP_TESTS=ON -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build-play --target playground_bank_test playground_mix_test playground_attack_test playground_recovery_test playground_formant_test playground_causal_formant_test playground_render --parallel 2
       - run: ctest --test-dir build-play -R '^playground_(bank|mix|attack|recovery|formant|causal_formant)_test$' --output-on-failure
-      - name: Render actual four-engine singer comparisons
+      - name: Render actual three-engine singer comparisons
         run: |
           mkdir -p playground-audio
           cp benchmark/v33/raw_levelmatched_20-28.wav playground-audio/DRY.wav
-          for mode in 1 2 3 4; do
+          for mode in 2 3 4; do
             for speed in 0 10 25 100; do
               SKELLY_PLAYGROUND_MODE=$mode ./build-play/playground_render playground-audio/DRY.wav "playground-audio/engine_${mode}_${speed}ms.wav" "$speed" 100 100 0 0 2773
             done
           done
       - name: Score portable challengers at equal 2.5ms transport
         run: |
-          for mode in 1 2 3 4; do
+          for mode in 2 3 4; do
             for speed in 0 10 25 100; do
               export SKELLY_PLAYGROUND_MODE=$mode SKELLY_PLAYGROUND_LATENCY_PROFILE=3
               ./build-play/playground_render playground-audio/DRY.wav "playground-audio/envelope_${mode}_base_${speed}ms.wav" "$speed" 100 100 0 0 2773
@@ -58,7 +58,7 @@ jobs:
             done
           done
           # Isolated motion, dynamics and combined trials; reference modes included.
-          for mode in 1 2 3 4; do
+          for mode in 2 3 4; do
             for speed in 0 10 25 100; do
               export SKELLY_PLAYGROUND_MODE=$mode SKELLY_PLAYGROUND_LATENCY_PROFILE=3
               SKELLY_PLAYGROUND_MOTION_CANDIDATE=1 ./build-play/playground_render playground-audio/DRY.wav "playground-audio/next_${mode}_motion_${speed}ms.wav" "$speed" 100 100 0 0 2773
@@ -74,7 +74,7 @@ jobs:
           python tools/score_playground.py playground-audio/DRY.wav playground-audio
       - uses: actions/upload-artifact@v4
         with:
-          name: Pitch-Playground-four-engine-audio
+          name: Pitch-Playground-three-engine-audio
           path: playground-audio
           retention-days: 1
   windows-full:
@@ -94,7 +94,7 @@ jobs:
           path: external/meta
           persist-credentials: false
       - run: python tools/recover_snap_core.py external/snap recovered/SnapCore.h
-      - name: Configure five-engine native research build
+      - name: Configure four-engine native research build
         shell: pwsh
         run: >
           cmake -S . -B build-play -A x64
@@ -104,7 +104,7 @@ jobs:
           "-DSKELLY_META_SOURCE=$PWD/external/meta"
       - name: Compile actual native VST3 and direct DSP / editor QA
         run: cmake --build build-play --config Release --target SkellyTunePlayground_VST3 SkellyPlaygroundFullBankTest SkellyPlaygroundFullMixTest SkellyPlaygroundFullAttackTest SkellyPlaygroundFullRecoveryTest SkellyPlaygroundSmoke SkellyPlaygroundFullRender --parallel 2
-      - name: Verify all five algorithms and real editor
+      - name: Verify all four algorithms and real editor
         shell: pwsh
         run: |
           foreach ($target in @('SkellyPlaygroundFullBankTest.exe','SkellyPlaygroundFullMixTest.exe','SkellyPlaygroundFullAttackTest.exe','SkellyPlaygroundFullRecoveryTest.exe','SkellyPlaygroundSmoke.exe')) {
@@ -113,36 +113,22 @@ jobs:
             & $exe.FullName
             if ($LASTEXITCODE -ne 0) { throw "$target failed: $LASTEXITCODE" }
           }
-      - name: Render all five real engines on same singer
+      - name: Render all four real engines on same singer
         shell: pwsh
         run: |
           $exe = Get-ChildItem build-play -Recurse -File -Filter 'SkellyPlaygroundFullRender.exe' | Select-Object -First 1
           if (!$exe) { throw "Missing full renderer" }
           New-Item -ItemType Directory -Force playground-full | Out-Null
-          foreach ($mode in @(1,2,3,4,6)) {
+          foreach ($mode in @(2,3,4,6)) {
             $env:SKELLY_PLAYGROUND_MODE = "$mode"
             foreach ($speed in @(0,10,25,100)) {
               & $exe.FullName benchmark/v33/raw_levelmatched_20-28.wav "playground-full/engine_$($mode)_$($speed)ms.wav" $speed 100 100 0 0 2773
               if ($LASTEXITCODE -ne 0) { throw "Engine $mode render failed" }
             }
           }
-          # Direct A/B of TESTTUNE at 2.5ms.
-          foreach ($mode in @(1)) {
-            $env:SKELLY_PLAYGROUND_MODE = "$mode"
-            $env:SKELLY_PLAYGROUND_LATENCY_PROFILE = '3'
-            foreach ($speed in @(0,10,25,100)) {
-              $env:SKELLY_PLAYGROUND_LEGACY_CHALLENGERS = '1'
-              & $exe.FullName benchmark/v33/raw_levelmatched_20-28.wav "playground-full/challenger_${mode}_legacy_${speed}ms.wav" $speed 100 100 0 0 2773
-              if ($LASTEXITCODE -ne 0) { throw "Legacy challenger $mode failed" }
-              Remove-Item Env:SKELLY_PLAYGROUND_LEGACY_CHALLENGERS
-              & $exe.FullName benchmark/v33/raw_levelmatched_20-28.wav "playground-full/challenger_${mode}_candidate_${speed}ms.wav" $speed 100 100 0 0 2773
-              if ($LASTEXITCODE -ne 0) { throw "Candidate challenger $mode failed" }
-            }
-          }
-          Remove-Item Env:SKELLY_PLAYGROUND_LATENCY_PROFILE
-          # Causal envelope restoration candidate: all three challengers, protected references as hash controls.
+          # Causal envelope restoration candidate: all two challengers, protected references as hash controls.
           $env:SKELLY_PLAYGROUND_LATENCY_PROFILE = '3'
-          foreach ($mode in @(1,2,3,4,6)) {
+          foreach ($mode in @(2,3,4,6)) {
             $env:SKELLY_PLAYGROUND_MODE = "$mode"
             foreach ($speed in @(0,10,25,100)) {
               & $exe.FullName benchmark/v33/raw_levelmatched_20-28.wav "playground-full/envelope_${mode}_base_${speed}ms.wav" $speed 100 100 0 0 2773
@@ -159,7 +145,7 @@ jobs:
           Remove-Item Env:SKELLY_PLAYGROUND_LATENCY_PROFILE
           # Adaptive candidate: compare two strengths with the previous envelope path, no default changes.
           $env:SKELLY_PLAYGROUND_LATENCY_PROFILE = '3'
-          foreach ($mode in @(1,2,3,4,6)) {
+          foreach ($mode in @(2,3,4,6)) {
             $env:SKELLY_PLAYGROUND_MODE = "$mode"
             foreach ($speed in @(0,10,25,100)) {
               foreach ($strength in @('0.35','0.65')) {
@@ -176,7 +162,7 @@ jobs:
           Remove-Item Env:SKELLY_PLAYGROUND_LATENCY_PROFILE
           # Level A/B isolates only the new wet recovery, including both references.
           $env:SKELLY_PLAYGROUND_LATENCY_PROFILE = '3'
-          foreach ($mode in @(1,2,3,4,6)) {
+          foreach ($mode in @(2,3,4,6)) {
             $env:SKELLY_PLAYGROUND_MODE = "$mode"
             foreach ($speed in @(0,10,25,100)) {
               $env:SKELLY_PLAYGROUND_LEGACY_LEVEL = '1'
@@ -195,7 +181,7 @@ jobs:
           Remove-Item Env:SKELLY_PLAYGROUND_LATENCY_PROFILE
           # Native quality A/B with the same 10ms host budget.
           $env:SKELLY_PLAYGROUND_LATENCY_PROFILE = '5'
-          foreach ($mode in @(1,2,3,4,6)) {
+          foreach ($mode in @(2,3,4,6)) {
             $env:SKELLY_PLAYGROUND_MODE = "$mode"
             foreach ($speed in @(0,25)) {
               $env:SKELLY_PLAYGROUND_LEGACY_QUALITY = '1'
@@ -219,7 +205,7 @@ jobs:
         run: |
           $exe = Get-ChildItem build-play -Recurse -File -Filter "SkellyPlaygroundFullRender.exe" | Select-Object -First 1
           $env:SKELLY_PLAYGROUND_LATENCY_PROFILE = "3"
-          foreach ($mode in @(1,2,3,4,6)) {
+          foreach ($mode in @(2,3,4,6)) {
             $env:SKELLY_PLAYGROUND_MODE = "$mode"
             foreach ($speed in @(0,10,25,100)) {
               foreach ($trial in @("motion","dynamics","combined","promoted","synthesis","phase","listening")) {
@@ -248,16 +234,16 @@ jobs:
       # all validation passes, on the owner's same-repository research branch.
       - uses: actions/upload-artifact@v4
         with:
-          name: Pitch-Playground-five-engine-audio
+          name: Pitch-Playground-four-engine-audio
           path: playground-full
           retention-days: 3
 
-      - name: Revalidate locally measured and frozen five-engine policy
+      - name: Revalidate locally measured and frozen four-engine policy
         shell: pwsh
         run: |
           $exe = Get-ChildItem build-play -Recurse -File -Filter "SkellyPlaygroundFullRender.exe" | Select-Object -First 1
           if (!$exe) { throw "Missing final renderer" }
-          python tools/final_challenger_sweep.py --exe "$($exe.FullName)" --source benchmark/v33/raw_levelmatched_20-28.wav --out final-comparison --locked-policy 0,5,0,0,0
+          python tools/final_challenger_sweep.py --exe "$($exe.FullName)" --source benchmark/v33/raw_levelmatched_20-28.wav --out final-comparison --locked-policy 5,0,0,0
           if ($LASTEXITCODE -ne 0) { throw "Final locked-policy validation failed" }
       - name: Rebuild actual VST3 with measured selected policy
         run: cmake --build build-play --config Release --target SkellyTunePlayground_VST3 SkellyPlaygroundFullBankTest SkellyPlaygroundFullMixTest SkellyPlaygroundFullAttackTest SkellyPlaygroundFullRecoveryTest SkellyPlaygroundSmoke SkellyPlaygroundFullRender --parallel 2
@@ -275,7 +261,7 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: FINAL-five-engine-comparison
+          name: FINAL-four-engine-comparison
           path: final-comparison
           retention-days: 3
       - name: Strict Playground identity and metadata
@@ -286,7 +272,7 @@ jobs:
           $module = Join-Path $bundles[0].FullName 'Contents/Resources/moduleinfo.json'
           python tools/normalize_vst3_moduleinfo.py --path "$module" --cmake-file CMakeLists.txt --expected-name "SkellyTune Playground"
           if ($LASTEXITCODE -ne 0) { throw 'Metadata validation failed' }
-      - name: Download pinned pluginval 2.0.0-beta3 for five-engine Playground
+      - name: Download pinned pluginval 2.0.0-beta3 for four-engine Playground
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -300,7 +286,7 @@ jobs:
           $validator = Get-ChildItem -LiteralPath $toolRoot -Recurse -File -Filter 'pluginval.exe' | Select-Object -First 1
           if (!$validator) { throw 'Verified pluginval executable missing' }
           "PLUGINVAL_EXE=$($validator.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-      - name: Validate actual five-engine Playground VST3 with pluginval strictness 5
+      - name: Validate actual four-engine Playground VST3 with pluginval strictness 5
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -337,7 +323,7 @@ jobs:
           Copy-Item -LiteralPath external/meta/THIRD_PARTY_NOTICES.md -Destination $stage
           @'
           SKELLYTUNE PLAYGROUND — OWNER-AUTHORIZED RESEARCH TEST BUILD
-          All five engines. Experimental; no warranty or production readiness.
+          All four engines. Experimental; no warranty or production readiness.
           The combined linked test work is provided under AGPL-3.0 terms.
           Preserve original component notices and license terms. The independent
           source repositories retain their existing licenses.
@@ -346,7 +332,7 @@ jobs:
           Install the complete VST3 bundle in a backup FL Studio project.
           0ms retune = fast; 100ms retune = slow. Select latency directly;
           actual engine minimum and host delay are reported. Graph editing is
-          supported by TESTTUNE and META. Legacy host choice slots map to surviving engines.
+          supported by META. Legacy host choice slots map to surviving engines.
           '@ | Set-Content -LiteralPath (Join-Path $stage 'README-RESEARCH-LISTENING.txt') -Encoding utf8
           git rev-parse HEAD | Set-Content -LiteralPath (Join-Path $stage 'BUILD-COMMIT.txt')
           # The complete linked-build source, excluding unrelated benchmark
@@ -400,7 +386,7 @@ jobs:
         if: success() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'feature/skellytune-pitch-playground-20261123' || github.head_ref == 'research/challenger-phase-continuity-20261126')
         uses: actions/upload-artifact@v4
         with:
-          name: SkellyTune-Playground-TEST-5-ENGINE-LISTENING
+          name: SkellyTune-Playground-TEST-4-ENGINE-LISTENING
           path: PLAYGROUND-RESEARCH-LISTENING/
           if-no-files-found: error
           retention-days: 3

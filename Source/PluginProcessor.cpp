@@ -156,7 +156,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SkellyTuneRealtimeProcessor:
     juce::StringArray engines;
     for(int i=0;i<skelly::playground::legacySlotCount;++i)engines.add(skelly::playground::legacyLabels[size_t(i)]);
     layout.add(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID{"playgroundEngine",1},"Playground Engine",engines,1));
+        juce::ParameterID{"playgroundEngine",1},"Playground Engine",engines,2));
     juce::StringArray profiles;
     for(const auto* name:skelly::playground::latencyNames)profiles.add(name);
     layout.add(std::make_unique<juce::AudioParameterChoice>(

@@ -88,12 +88,11 @@ def main():
             if base.exists():assert hashlib.sha256(p.read_bytes()).digest()==hashlib.sha256(base.read_bytes()).digest(),p
     assert rows,"missing vocal scores"
     # Verify the real plugin policy exactly matches previously measured trial
-    # settings (including the retained TESTTUNE 25ms motion and frozen engines).
+    # settings (including the frozen reference engines).
     for path in folder.glob("next_*_promoted_*ms.wav"):
         _,mode,_,speed=path.stem.split("_")
-        if mode in ("1","2"):
-            variant="dynamics" if mode=="1" and speed=="25ms" else "combined"
-            expected=folder/f"next_{mode}_{variant}_{speed}.wav"
+        if mode=="2":
+            expected=folder/f"next_{mode}_combined_{speed}.wav"
         elif mode=="6" and speed=="25ms":expected=folder/f"next_{mode}_combined_{speed}.wav"
         else:expected=folder/f"envelope_{mode}_base_{speed}.wav"
         assert expected.exists() and hashlib.sha256(path.read_bytes()).digest()==hashlib.sha256(expected.read_bytes()).digest(),("promoted audio differs",path,expected)

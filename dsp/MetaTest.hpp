@@ -116,6 +116,7 @@ public:
         voicedStableHops_ = 0;
         sourceRatio_ = 1.0; sourceBase_ = 0.0; grainGeometryValid_ = false;
         phaseAlignmentAdjustments_ = 0;
+        transferCorrelation_=1.;
         phaseErrorBefore_ = phaseErrorAfter_ = 0.0;
         tracker_.reset(); stereoRouter_.reset(); est_ = {};
         for (int l = 0; l < kLanes; ++l) { pos_[l] = out_[l] = 0.0; fade_[l] = flen_[l] = 0; }
@@ -165,6 +166,7 @@ public:
     void setPhaseAlignedGrainsEnabled(bool on) noexcept { phaseAlignedGrains_ = on; }
     // Playground recording profiles only. Default standalone remains exact.
     void setFastRatioResponseEnabled(bool on) noexcept { fastRatioResponse_=on; }
+    void setTransferOverlap(double amount) noexcept {transferOverlap_=std::clamp(amount,0.,1.);}
     void setCompactGrainCandidate(bool on) noexcept { compactGrain_=on?1.:0.; }
     void setCompactGrainWeight(double weight) noexcept { compactGrain_=std::clamp(weight,0.,1.); }
     void setPhaseContinuityCandidate(bool on) noexcept { phaseContinuityCandidate_=on; }
@@ -229,7 +231,7 @@ public:
     }
     int tableCount() const { return count_; }
 
-    void process(float* const* io, int lanes, int frames, bool bypass = false, uint8_t* pitchValid=nullptr) {
+    void process(float* const* io, int lanes, int frames, bool bypass = false, uint8_t* pitchValid=nullptr,float* pitchPeriod=nullptr) {
         // A host can probe an unprepared instance with zero frames or
         // channels. Reject missing planar pointers before dereferencing.
         if(frames<=0 || lanes<=0 || io==nullptr)return;
@@ -266,6 +268,7 @@ public:
         for (int i = 0; i < frames; ++i) {
             // No uint32 rollover at ~24h on long live sessions.
             if(pitchValid) pitchValid[i]=0;
+            if(pitchPeriod) pitchPeriod[i]=0.f;
             const uint64_t w = w_;
             const float input0 = lanes > 0 ? io[0][i] : 0.0f;
             // Host audio is untrusted: one NaN in the grain ring can poison
@@ -329,6 +332,7 @@ public:
             ++fresh_;
             analyse();
             if(pitchValid) pitchValid[i]=raw_>0.0 || (detectedVoiced_ && lastTrustedLag_>0.0);
+            if(pitchPeriod) pitchPeriod[i]=float(lastTrustedLag_>0.?lastTrustedLag_:raw_);
 
             const double pin = period_;
             const double pt = sel_ > 0.0 ? sel_ : pin;
@@ -375,6 +379,7 @@ public:
             if (wetBlend_ < 1.0e-9) wetBlend_ = 0.0;
 
             const double audibleWet=wetBlend_*(1.0-attackDryBlend_);
+            float baseline[2]{};
             for (int l = 0; l < lanes; ++l) {
                 if (flen_[l] == 0) {
                     pos_[l] = out_[l] = double(w) - base - cycle;
@@ -413,6 +418,16 @@ public:
                     // One common phase offset for stereo; independent
                     // per-channel search would shift stereo width/phase.
                     pos_[l] = proposed + sharedPhaseAdjustment;
+                    if(l==0 && transferOverlap_>0.){
+                        double xx=1.e-12,yy=1.e-12,xy=0.;
+                        const int count=std::clamp(int(std::lround(cycle*.16)),16,72);
+                        for(int j=0;j<count;j+=2)for(int c=0;c<lanes;++c){
+                            const double x=tap(ring_[c].data(),oldHead-j,true);
+                            const double y=tap(ring_[c].data(),pos_[l]-j,true);
+                            xx+=x*x;yy+=y*y;xy+=x*y;
+                        }
+                        transferCorrelation_=xx<1.e-8||yy<1.e-8?1.:std::clamp(xy/std::sqrt(xx*yy),-.85,1.);
+                    }
                     ++grainJumps_;
                     if (jumpCrossfadeEnabled_) {
                         const uint32_t length = uint32_t(std::clamp(
@@ -445,12 +460,21 @@ public:
                 // phase offset changes, but most samples need one cubic tap.
                 const double a = k == 1.0 ? b :
                     tap(ring_[l].data(), out_[l], highQualityInterpolation_);
-                const double wet = a + (b - a) * k;
+                // TESTTUNE's bounded correlation-aware overlap compensation.
+                const double power=(1.-k)*(1.-k)+k*k+2.*transferCorrelation_*k*(1.-k);
+                const double gain=transferOverlap_>0.&&k<1.?1.+transferOverlap_*(std::min(1.28,1./std::sqrt(std::max(.15,power)))-1.):1.;
+                const double rawWet=a+(b-a)*k;
+                const double wet=rawWet*gain;
                 const float dry = ring_[l][(w - dryDelaySamples_) & kRingM];
+                if(transferOverlap_>0.)baseline[l]=float(dry*(1.-audibleWet)+rawWet*audibleWet);
                 io[l][i] = static_cast<float>(dry * (1.0 - audibleWet) +
                                               wet * audibleWet);
                 out_[l] += srat;
                 pos_[l] += srat;
+            }
+            if(transferOverlap_>0.){
+                double peak=0.,old=0.;for(int c=0;c<lanes;++c){peak=std::max(peak,std::abs(double(io[c][i])));old=std::max(old,std::abs(double(baseline[c])));}
+                if(peak>std::max(1.,old)){const double scale=std::max(1.,old)/peak;for(int c=0;c<lanes;++c)io[c][i]=float(io[c][i]*scale);}
             }
             w_ = w + 1;
         }
@@ -778,6 +802,7 @@ private:
     double fastRatioAlpha_ = 1.0 - std::exp(-1.0 / (48000.0 * 0.001));
     bool fastRatioResponse_=false,phaseContinuityCandidate_=false;
     double compactGrain_=0.;
+    double transferOverlap_=0.,transferCorrelation_=1.;
     PitchTrajectory trajectory_;double trajectoryStrength_=0.;
     double baseAlpha_ = 1.0 - std::exp(-1.0 / (48000.0 * 0.010));
     bool jumpCrossfadeEnabled_ = true;

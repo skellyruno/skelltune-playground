@@ -11,9 +11,9 @@ def main():
     p.add_argument('--baseline',type=pathlib.Path,required=True)
     p.add_argument('--candidate',type=pathlib.Path,required=True)
     p.add_argument('--output',type=pathlib.Path,required=True)
-    p.add_argument('--portable',action='store_true',help='Four-engine build; omit MetaTune 2.5, never substitute')
+    p.add_argument('--portable',action='store_true',help='Three-engine build; omit MetaTune 2.5, never substitute')
     p.add_argument('--compare-final-policy',action='store_true',help='Compare baseline trial zero against candidate final policy; otherwise final versus final')
-    a=p.parse_args();rows=[];seen=set();modes=(1,2,3,4) if a.portable else (1,2,3,4,6)
+    a=p.parse_args();rows=[];seen=set();modes=(2,3,4) if a.portable else (2,3,4,6)
     with tempfile.TemporaryDirectory(prefix='skell-pitch-private-') as temp:
         folder=pathlib.Path(temp)
         for item in json.loads(a.manifest.read_text())['inputs']:

@@ -1,38 +1,30 @@
-# SkellyTune Playground — active five-engine lineup
+# SkellyTune Playground — active four-engine lineup
 
-Active full build: TESTTUNE, META, CLASSIC, CRYSTAL, METATUNE 2.5. Portable build contains the first four. Regular and OG SkellyTune are retired from the Playground, including their comparison routes, rejected experiment patch and OG build dependency. Do not restore them. Shared Mini DSP remains because TESTTUNE and separate Mini products use it.
+Full build: META, CLASSIC, CRYSTAL, METATUNE 2.5. Portable build: META, CLASSIC, CRYSTAL. TESTTUNE, Regular and OG SkellyTune have no active Playground DSP path or selector item. Shared Mini DSP and causal detector code remain where other products or surviving engines need them. Do not reintroduce retired engines.
 
-CLASSIC and CRYSTAL are frozen listening references; do not modify their pinned SnapCore or processing policy. The old host choice range is intentionally unchanged: stable slots 1, 2, 3, 4, 6 select the five engines. Retired slot 0 maps to TESTTUNE; retired slot 5 maps to CLASSIC. The actual editor exposes only five choices. Old saved sessions canonicalize aliases. Offline renderer rejects the retired slots; use 1, 2, 3, 4, 6. Portable build accepts 1–4. No history rewrite or backup branch is created. Old profile 0 is a legacy matched offline comparison; removing unused engines can change its common padding. Interactive profiles 1–5 retain existing engine-specific latency targets.
+CLASSIC and CRYSTAL remain frozen listening references. Stable host slots 2, 3, 4, 6 select the four survivors. Retired slots 0 and 1 map to META, slot 5 maps to CLASSIC; all old host parameter ranges and VST3 identity are retained. The editor exposes four choices. Saved states canonicalize aliases; the offline renderer rejects retired slots. Portable accepts 2, 3, 4. Interactive latency profiles remain unchanged. Legacy profile 0 can have different matched padding when unused engines are removed.
 
 ## Reproducibility and release gates
 
 - Snap source pin: skellyruno/skell-snap at 8a4876259ebf30dd100204be1cf9beae2c3b5f03; recover with tools/recover_snap_core.py. Required SnapCore SHA256: ca46212c500efe397968a2ef9869050f26b0ea015b5f462fd8ac99ffb6b3672b.
 - MetaTune 2.5 source pin: skellyruno/MetaTuneInspiredvst at 73d759307ce9536e522b2cf78dc1da943afc8f3d. Full combined research binary and corresponding-source package must retain all license notices and AGPL-3.0 terms. No production release from this draft.
 - Portable test targets: playground_bank_test, playground_mix_test, playground_attack_test, playground_recovery_test, playground_formant_test. Full Windows targets and owner research artifact are specified in .github/workflows/pitch-playground.yml.
-- Windows test includes all five native engines, actual editor smoke, pluginval strictness 5, VST3 identity, real-vocal renders, hash checks for protected reference pairs, and complete corresponding source. FL Studio validation and real Quick4 UI inspection are separate.
-- Retune: 0 ms fastest; 100 ms slower. Latency selector requests 0, 1, 2.5, 5 or 10 ms; actual engine minimum and host delay are reported. Formant audition is opt-in and adds no fixed audio transport or host PDC. Its causal envelope warp approximates formant movement; listening verification is required. Graph editing is supported by TESTTUNE and META; the other three are monitor-only.
+- Windows test includes all four native engines, actual editor smoke, pluginval strictness 5, VST3 identity, real-vocal renders, hash checks for protected reference pairs, and complete corresponding source. FL Studio validation and real Quick4 UI inspection are separate.
+- Retune: 0 ms fastest; 100 ms slower. Latency selector requests 0, 1, 2.5, 5 or 10 ms; actual engine minimum and host delay are reported. Formant audition is opt-in and adds no fixed audio transport or host PDC. Its causal envelope warp approximates formant movement; listening verification is required. Graph editing is supported by META; the other three are monitor-only.
 
-## Latest verified portable result (retirement commit 9528d2d)
+## Transfer and retirement pass — 2026-12-04
 
-GitHub run 45821207262, portable-four job 139913980132: five CTest targets passed; sixteen actual singer renders (four engines, 0/10/25/100 ms) completed with no samples above full scale. Maximum peaks: TESTTUNE .896436, META .955656, CLASSIC .877820, CRYSTAL .878492. Callback p99 maxima on this runner: .051656, .037821, .079488, .098392 ms respectively. These are runner-specific measurements, not FL Studio CPU or listening scores. Full Windows validation was still in progress at the time of this record.
+Before removing TESTTUNE, evaluated its overlap-correlation compensation and harmonic-aware air classification on two archive-labeled dry vocal recordings, with additional compact-grain and sustain trials. Rejected the aggressive native note-confirmation change due to tone and level regressions. TransferAir adjusts only corrected wet high-band energy; no original-pitch waveform injection. META now exports per-sample pitch period for the aligned guard; the native adapter retains its existing block-level pitch telemetry. Bounded stereo-linked overlap gain and headroom protection are retained. The 2.5 ms listening policy uses calibrated META shorter grains and faster intermediate correction (effective speed differs from the knob), and MetaTune 2.5 sustain weighting. All other profiles retain earlier processing except retirement routing. Explicit offline override variables permit reproducible trials, not new host controls.
 
-## Next improvement priorities
+Final local native comparison against the verified previous source: three recordings (two private dry excerpts using chromatic tuning, existing public benchmark using its fixed scale), four speeds, four surviving engines, 96 renders. At 44.1 kHz requested 2.5 ms host delay is 110 samples. No clips. All 24 protected reference pairs matched byte-for-byte. Native bank regression including 192 kHz, routing, switching and dry latency passed.
 
-New offline-only candidate uses aligned dry spectral envelopes to correct the three challengers’ wet vowel balance without adding latency; frozen references are excluded. Full CI renders baseline/candidate at four retune speeds. No promotion without measured and listening results.
+| Engine | Median pitch cents before / after | Envelope dB before / after | Level dB before / after | Voiced coverage before / after |
+|---|---|---|---|---|
+| META | 7.9035 / 7.5368 | .8957 / .7808 | .1799 / .1564 | .9710 / .9745 |
+| MetaTune 2.5 | 9.7539 / 9.1609 | .3938 / .4077 | .0825 / .0829 | .9907 / .9904 |
+| CLASSIC | 10.1923 / 10.1923 | .2252 / .2252 | .0386 / .0386 | .9910 / .9910 |
+| CRYSTAL | 11.9751 / 11.9751 | .6202 / .6202 | .0801 / .0801 | .9614 / .9614 |
 
-1. TESTTUNE: reduce note boundary chatter and preserve natural vowel spectrum; compare current boundary-hold behavior with independent vocal performances.
-2. META: refine hard-tune onset response and wet level stability, targeting sustained spectral fidelity rather than only pitch accuracy.
-3. METATUNE 2.5: verify full native recording path, consonant recovery and stereo/partial amount behavior. Measure real host latency and CPU.
-4. Keep Classic and Crystal unchanged; reject contenders that only improve pitch statistics while worsening vocal envelope, transients or listening preference.
+Native 2.5 has a slight spectral-envelope regression; continue exploring lower-distortion correction before claiming parity with Classic. These are same-source objective proxies, not blind listening scores. Private audio and per-take reports remain local. No production release or merge. The Windows build, pluginval, real editor inspection and physical DAW audition are separate gates.
 
-Historical results are in Git history, not in the active source tree. Do not reintroduce the retired engines.
-
-## Measured listening promotion
-
-The native editor/processor automatically enables the 2.5ms listening policy. TESTTUNE and META use the new wet dynamics and the measured retune calibration. TESTTUNE motion returns to baseline at 25ms because the earlier trial lost envelope accuracy and coverage. At other profiles, and for MetaTune 2.5, the prior defaults remain until matching results are available. Classic/Crystal stay bit-identical. No new parameter or user experiment selection. Render with SKELLY_PLAYGROUND_LISTENING_PROMOTION=1 to match the real plugin. This is a listening build, not a production release.
-
-MetaTune 2.5's measured 25ms combined improvement is now enabled in the 2.5ms native listening policy, tapered back to baseline outside 15–35ms. 10ms behavior remains baseline. Native synthesis experiments are still compared offline before promotion.
-
-## Frozen elimination audition policy (2.5ms profile)
-
-The final native path uses fixed measured flags 0/5/0/0/0 (TESTTUNE/META/CLASSIC/CRYSTAL/METATUNE 2.5), no user trial selector. Causal pitch-trajectory correction in TESTTUNE at 0–25ms and META at 0–8ms, shortened hard-tune note confirmation in MetaTune 2.5, and the prior measured compact META endpoint and MetaTune 2.5 25ms policies. Other profiles and protected Classic/Crystal remain unchanged. Windows final comparison revalidates the exact frozen policy before packaging. Source, score CSV and complete corresponding-source notices accompany the owner audition artifact.
+The frozen base flags are now 5/0/0/0 (META/CLASSIC/CRYSTAL/METATUNE 2.5). The exact compiled policy includes the transferred techniques. Historical trials remain in Git history.

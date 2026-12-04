@@ -1,17 +1,19 @@
 #pragma once
 #include "PlaygroundBank.hpp"
-#include <cmath>
-#include <iostream>
-#include <vector>
-#include <algorithm>
 #include <cstdlib>
+#include <iostream>
 namespace challenger_checks {
 inline void require(bool ok,const char* msg){if(!ok){std::cerr<<"FAIL: "<<msg<<'\n';std::exit(1);}}
-inline double hz(double midi){return 440.*std::exp2((midi-69.)/12.);}
 inline void run(){
-using skelly::RealtimeTuner;
-require(RealtimeTuner::holdTestTuneBoundary(57,58,4095,57.55,0.),"boundary hold");require(!RealtimeTuner::holdTestTuneBoundary(57,58,4095,57.8,0.),"clear note transition");require(!RealtimeTuner::holdTestTuneBoundary(57,58,4095,57.55,.8),"strong onset release");require(!RealtimeTuner::holdTestTuneBoundary(57,58,1u<<10,57.55,0.),"forbidden held note");
-for(int fs:{44100,48000,96000}){int n=fs*2;auto run=[&](bool enabled){skelly::playground::Bank b;b.setChallengerExperiments(enabled);b.prepare(fs,2,127,3,0);skelly::Parameters p;p.speedMs=25;std::vector<float> l(127),r(127);double phase=0;int switches=0,prior=-1;for(int off=0;off<n;off+=127){int count=std::min(127,n-off);for(int i=0;i<count;++i){double t=double(off+i)/fs;double midi=t<.3?57.:t<.55?57.+.5*(t-.3)/.25:57.5+.08*std::sin(2*skelly::kPi*5.5*t);phase+=2*skelly::kPi*hz(midi)/fs;l[i]=float(.15*std::sin(phase)+.045*std::sin(2*phase+.2));r[i]=.7f*l[i];}float* io[]={l.data(),r.data()};b.process(io,2,count,p,0);for(int i=0;i<count;++i)require(std::isfinite(l[i])&&std::isfinite(r[i]),"nonfinite");if(off>fs*.8){int note=b.telemetry().target;if(prior>=0&&note>=0&&note!=prior)++switches;if(note>=0)prior=note;}}return switches;};auto old=run(false),now=run(true);std::cout<<"TestTune fs="<<fs<<" boundary switches "<<old<<" -> "<<now<<'\n';require(now<old,"boundary flutter not reduced");}
-std::cout<<"PASS: challenger regressions\n";
+ using namespace skelly::playground;
+ require(fromLegacySlot(0)==0&&fromLegacySlot(1)==0&&toLegacySlot(0)==2,"retired slot migration");
+ for(int mode=0;mode<modeCount;++mode)require(fromLegacySlot(toLegacySlot(mode))==mode,"legacy mapping");
+ require(!graphEditsSupported(1)&&!graphEditsSupported(2)&&graphEditsSupported(0),"edit routing");
+ for(int fs:{44100,48000,96000,192000}){
+  skelly::TransferAir air;air.prepare(fs,2);
+  for(int i=0;i<fs/10;++i){float d[2]{.3f,-.21f},w[2]{.1f,-.07f};air.process(d,w,2,fs/220.,true,0.,.8);require(w[0]==.1f&&w[1]==-.07f,"air dry anchor");}
+  air.reset();for(int i=0;i<fs/10;++i){float v=float(.15*std::sin(i*.7));float d[2]{v,-.7f*v},w[2]{.5f*v,-.35f*v};air.process(d,w,2,fs/220.,true,1.,.8);require(std::isfinite(w[0])&&std::abs(w[1]+.7f*w[0])<1.e-6f&&std::abs(w[0])<1.,"air stereo/headroom");}
+ }
+ std::cout<<"PASS: retired mapping and transferred air guard\n";
 }
-} // namespace challenger_checks
+}

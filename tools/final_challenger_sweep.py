@@ -11,8 +11,8 @@ import numpy as np
 from score_playground import read, analyze
 
 SPEEDS=(0,10,25,100)
-MODES=(1,2,3,4,6)
-NAMES={1:"TESTTUNE",2:"META",3:"CLASSIC",4:"CRYSTAL",6:"METATUNE 2.5"}
+MODES=(2,3,4,6)
+NAMES={2:"META",3:"CLASSIC",4:"CRYSTAL",6:"METATUNE 2.5"}
 # Native phase, compact grains, calibrated motion, relative vowel control.
 TRIALS=(0,1,2,3,4,5,6,7,8,9,12,13)
 METRICS=("median_cents","pitch_p90_cents","envelope_db","level_db")
@@ -123,7 +123,7 @@ def run(args):
     rows={};chosen={};decisions={}
     locked={m:int(v) for m,v in zip(MODES,args.locked_policy.split(","))} if args.locked_policy else None
     if locked is not None:
-        assert len(args.locked_policy.split(","))==5 and locked[3]==locked[4]==0 and all(0<=v<=15 for v in locked.values()),"invalid locked policy"
+        assert len(args.locked_policy.split(","))==4 and locked[3]==locked[4]==0 and all(0<=v<=15 for v in locked.values()),"invalid locked policy"
     for mode in MODES:
         for speed in SPEEDS:
             variants=(0,15) if mode in (3,4) else tuple(sorted({0,locked[mode]})) if locked is not None else TRIALS
@@ -148,7 +148,7 @@ def run(args):
         elif eligible:chosen[str(mode)]=min(eligible,key=lambda x:x["score"])["flags"]
     save_json(folder/"selection.json",dict(source_sha256=digest(source),sample_rate=ctx[0],chosen=chosen,decisions=decisions,trials=rows))
     flags=",".join(str(chosen[str(mode)]) for mode in MODES)
-    args.header.write_text("#pragma once\n#include <array>\nnamespace skelly::playground {\ninline constexpr std::array<unsigned,5> finalListeningFlags{{"+flags+"}};\nstatic_assert(finalListeningFlags[2]==0 && finalListeningFlags[3]==0);\n}\n",encoding="utf-8")
+    args.header.write_text("#pragma once\n#include <array>\nnamespace skelly::playground {\ninline constexpr std::array<unsigned,4> finalListeningFlags{{"+flags+"}};\nstatic_assert(finalListeningFlags[1]==0 && finalListeningFlags[2]==0);\n}\n",encoding="utf-8")
     print("FINAL_POLICY_SELECTED",chosen,flush=True)
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)

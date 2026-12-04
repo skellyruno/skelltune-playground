@@ -100,6 +100,10 @@ static Wav process(const Wav& w, const skelly::Parameters& p) {
         if(profile<0||profile>=int(skelly::playground::latencyNames.size()))throw std::runtime_error("Unavailable latency profile");
         skelly::playground::Bank bank;
         if(const char* strength=std::getenv("SKELLY_PLAYGROUND_ADAPTIVE_VOWEL"))bank.setAdaptiveVowelCandidate(std::atof(strength));
+        if(const char* trial=std::getenv("SKELLY_PLAYGROUND_TRANSFER"))bank.setTransferTrial(unsigned(std::atoi(trial)));
+        if(const char* value=std::getenv("SKELLY_PLAYGROUND_TRANSFER_GRAIN"))bank.setTransferGrain(std::atof(value));
+        if(const char* value=std::getenv("SKELLY_PLAYGROUND_TRANSFER_SUSTAIN"))bank.setTransferSustain(std::atof(value));
+        if(const char* value=std::getenv("SKELLY_PLAYGROUND_TRANSFER_MOTION"))bank.setTransferMotion(std::atof(value));
         bank.setPhaseContinuityCandidate(std::getenv("SKELLY_PLAYGROUND_PHASE_CONTINUITY")!=nullptr);
         bank.setSynthesisCandidate(std::getenv("SKELLY_PLAYGROUND_SYNTHESIS_CANDIDATE")!=nullptr);
         if(const char* trial=std::getenv("SKELLY_PLAYGROUND_FINAL_TRIAL"))bank.setFinalTrial(unsigned(std::atoi(trial)));
@@ -109,7 +113,6 @@ static Wav process(const Wav& w, const skelly::Parameters& p) {
         bank.setMotionCandidate(std::getenv("SKELLY_PLAYGROUND_MOTION_CANDIDATE")!=nullptr);
         bank.setDynamicsCandidate(std::getenv("SKELLY_PLAYGROUND_DYNAMICS_CANDIDATE")!=nullptr);
         bank.setEnvelopeCandidate(std::getenv("SKELLY_PLAYGROUND_ENVELOPE_CANDIDATE")!=nullptr);
-        bank.setChallengerExperiments(std::getenv("SKELLY_PLAYGROUND_LEGACY_CHALLENGERS")==nullptr);
         bank.setWetLevelRecoveryEnabled(std::getenv("SKELLY_PLAYGROUND_LEGACY_LEVEL")==nullptr);
         bank.setNativeQualityEnabled(std::getenv("SKELLY_PLAYGROUND_LEGACY_QUALITY")==nullptr);
         bank.setOvershootBalanceEnabled(std::getenv("SKELLY_PLAYGROUND_LEGACY_OVERSHOOT")==nullptr);
