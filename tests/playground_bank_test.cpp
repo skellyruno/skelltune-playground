@@ -25,7 +25,7 @@ static void tuningAnnouncementChecks(){
     inbox.reset();check(inbox.acceptFull(1234,7),"resend after withdrawal ignored");
     std::cout<<"PASS: tuning announcement deduplication\n";
 }
-int main(){tuningAnnouncementChecks();challenger_checks::run();using namespace skelly::playground; for(int fs:{44100,48000,96000}){
+int main(){tuningAnnouncementChecks();challenger_checks::run();using namespace skelly::playground; for(int fs:{44100,48000,96000,192000}){
     level_checks::run(fs);
     playgroundStereoChecks(fs);
     playgroundLatencyChecks(fs);
