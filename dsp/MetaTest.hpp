@@ -166,6 +166,13 @@ public:
     void setPhaseAlignedGrainsEnabled(bool on) noexcept { phaseAlignedGrains_ = on; }
     // Playground recording profiles only. Default standalone remains exact.
     void setFastRatioResponseEnabled(bool on) noexcept { fastRatioResponse_=on; }
+    void setAdaptiveAgeTrial(double strength) noexcept {adaptiveAgeTrial_=std::isfinite(strength)?std::clamp(strength,0.,1.):0.;}
+    // Near-unity correction does not need an unnecessarily old source grain.
+    // Preserve a longer analysis geometry on low fundamentals and large shifts.
+    static double adaptiveGrainFactor(double ratio,double hz,double strength) noexcept {
+        if(!std::isfinite(ratio)||!std::isfinite(hz)||!std::isfinite(strength)||strength<=0.||hz<=0.)return 1.;
+        return 1.-std::clamp(strength,0.,1.)*std::clamp(1.-std::abs(ratio-1.)*9.,0.,1.)*std::clamp((hz-75.)/100.,.35,1.);
+    }
     void setYoungGrainTrial(double value) noexcept {youngGrainTrial_=std::clamp(value,0.,1.);}
     void setTransferOverlap(double amount) noexcept {transferOverlap_=std::clamp(amount,0.,1.);}
     void setCompactGrainCandidate(bool on) noexcept { compactGrain_=on?1.:0.; }
@@ -353,7 +360,7 @@ public:
             // plus interpolation margin, irrespective of note or rate.
             const double requiredBase = std::max(
                 double(dryDelaySamples_) + kFloor + 4.0,
-                grain * pt + kFloor);
+                grain * pt * adaptiveGrainFactor(rawRatio,double(sr_)/cycle,adaptiveAgeTrial_) + kFloor);
             if (!grainGeometryValid_) {
                 sourceRatio_ = rawRatio;
                 sourceBase_ = requiredBase;
@@ -803,7 +810,7 @@ private:
     double fastRatioAlpha_ = 1.0 - std::exp(-1.0 / (48000.0 * 0.001));
     bool fastRatioResponse_=false,phaseContinuityCandidate_=false;
     double compactGrain_=0.;
-    double transferOverlap_=0.,transferCorrelation_=1.,youngGrainTrial_=0.;
+    double transferOverlap_=0.,transferCorrelation_=1.,youngGrainTrial_=0.,adaptiveAgeTrial_=0.;
     PitchTrajectory trajectory_;double trajectoryStrength_=0.;
     double baseAlpha_ = 1.0 - std::exp(-1.0 / (48000.0 * 0.010));
     bool jumpCrossfadeEnabled_ = true;

@@ -68,6 +68,9 @@ public:
     void setListeningPromotion(bool enabled) noexcept { listeningPromotion_=enabled; }
     void setMeasuredGrainPromotion(bool enabled) noexcept { measuredGrainPromotion_=enabled; }
     void setFinalListeningPolicy(bool enabled) noexcept { finalListeningPolicy_=enabled; }
+    void setAgeTrial(double value) noexcept {ageTrial_=std::isfinite(value)?std::clamp(value,0.,1.):-1.;}
+    void setMidTrajectoryTrial(double value) noexcept {midTrajectoryTrial_=std::isfinite(value)?std::clamp(value,0.,1.5):-1.;}
+    void setReleaseTrial(double value) noexcept {releaseTrial_=std::isfinite(value)?std::clamp(value,0.,2.):-1.;}
     void setYoungGrainTrial(double value) noexcept {youngGrainTrial_=std::clamp(value,0.,1.);}
     void setLevelTrial(double value) noexcept {levelTrial_=std::clamp(value,0.,1.);}
     void setNativeMotionTrial(double scale) noexcept {nativeMotionTrial_=std::clamp(scale,.4,1.);}
@@ -323,6 +326,12 @@ private:
     static double midrangeWeight(double ms) noexcept {
         return std::clamp(std::min(ms/10.,(100.-ms)/75.),0.,1.);
     }
+public:
+    static double refinementAge(double ms) noexcept {
+        if(!std::isfinite(ms))return 0.;
+        return .25*std::clamp(ms/10.,0.,1.)+.20*std::clamp((ms-25.)/75.,0.,1.);
+    }
+private:
     unsigned finalFlags() const noexcept {
         if(profile_!=3||active_<0||active_==1||active_==2)return 0;
         return finalTrial_>=0?unsigned(finalTrial_):finalListeningPolicy_?finalListeningFlags[size_t(active_)]:0u;
@@ -340,9 +349,9 @@ private:
         const bool transferDefault=transferTrial_<0&&transferFlags()!=0;
         const double mid=transferDefault?midrangeWeight(hostSpeed):0.;
         const bool qualityPolicy=profile_==3&&(finalListeningPolicy_||finalTrial_>=0);
-        if(active_==3)p.speedMs*=float(1.-midrangeWeight(hostSpeed)*(1.-(nativeMotionTrial_>=0.?nativeMotionTrial_:1.)));
+        if(active_==3)p.speedMs*=float(1.-midrangeWeight(hostSpeed)*(1.-(nativeMotionTrial_>=0.?nativeMotionTrial_:qualityPolicy?.85:1.)));
         if(active_==0)p.speedMs*=float(transferMotion_>=0.?transferMotion_:1.-(qualityPolicy?.6:.5)*mid);
-        if(active_==0){meta_->setYoungGrainTrial(youngGrainTrial_>=0.?youngGrainTrial_:qualityPolicy?.2*midrangeWeight(hostSpeed)+.35*std::clamp((double(hostSpeed)-25.)/75.,0.,1.):0.);meta_->setTransferOverlap((transferFlags()&1u)?.8:0.);meta_->setCompactGrainWeight(transferGrain_>=0.?transferGrain_:compact?1.:std::max(.75*mid,measuredGrainPromotion_&&profile_==3?measuredMetaGrain(hostSpeed):0.));meta_->setPhaseContinuityCandidate(phase);meta_->setTrajectoryCandidate(finalFast?1.3*hardFade:0.);meta_->setParameters(p.pitchClasses,p.referenceA,p.amount,p.speedMs,0.,1.);meta_->setManualTargetMidi(manual);meta_->process(io,channels,frames,false,pitchValid,pitchPeriod);
+        if(active_==0){meta_->setAdaptiveAgeTrial(ageTrial_>=0.?ageTrial_:qualityPolicy?refinementAge(hostSpeed):0.);meta_->setYoungGrainTrial(youngGrainTrial_>=0.?youngGrainTrial_:qualityPolicy?.2*midrangeWeight(hostSpeed)+.35*std::clamp((double(hostSpeed)-25.)/75.,0.,1.):0.);meta_->setTransferOverlap((transferFlags()&1u)?.8:0.);meta_->setCompactGrainWeight(transferGrain_>=0.?transferGrain_:compact?1.:std::max(.75*mid,measuredGrainPromotion_&&profile_==3?measuredMetaGrain(hostSpeed):0.));meta_->setPhaseContinuityCandidate(phase);meta_->setTrajectoryCandidate(finalFast?std::max(1.3*hardFade,(midTrajectoryTrial_>=0.?midTrajectoryTrial_:1.5)*midrangeWeight(hostSpeed)):0.);meta_->setParameters(p.pitchClasses,p.referenceA,p.amount,p.speedMs,0.,1.);meta_->setManualTargetMidi(manual);meta_->process(io,channels,frames,false,pitchValid,pitchPeriod);
             const double target=meta_->targetHz();telemetry_={float(meta_->detectedHz()),float(meta_->lastConfidence()),float(meta_->estimatedOutputCorrectionCents()),target>0?int(std::lround(69+12*std::log2(target/p.referenceA))):-1,false};return;}
         if(active_<3){snap::Params s;s.mode=active_-1;s.latencyMs=snapMs_;s.mask=p.pitchClasses;s.refHz=p.referenceA;s.amount=p.amount;s.retuneMs=p.speedMs;s.minHz=80.;
             snap_->setParams(s);snap_->process(io,channels,frames);const auto t=snap_->telemetry();telemetry_={t.voiced?t.inHz:0.f,t.conf,float(1200*std::log2(std::max(1e-6,snap_->currentRatio()))),t.voiced?t.targetNote:-1,false};return;}
@@ -364,6 +373,7 @@ private:
             s.consonantReleaseMs=8.f-4.f*weight;
         }
         if(transferFlags()&4u)s.noteConfirmMs=std::min(s.noteConfirmMs,3.f);
+        if(releaseTrial_>=0.||qualityPolicy)s.consonantReleaseMs=float(s.consonantReleaseMs*(1.+midrangeWeight(hostSpeed)*((releaseTrial_>=0.?releaseTrial_:.5)-1.)));
         const double sustainBase=(transferFlags()&8u)?.22:mid*std::clamp(.4+(hostSpeed-10.)*.2/15.,.4,.6);
         inspired_->setSustain(float(transferSustain_>=0.?transferSustain_:qualityPolicy?sustainBase+mid*(.9-sustainBase):sustainBase));
         inspired_->setSettings(s);inspired_->processChannels(io,channels,frames);
@@ -396,6 +406,7 @@ private:
     skelly::AlignedLevel alignedLevel_;
     double levelTrial_=-1.,youngGrainTrial_=-1.;
     double nativeMotionTrial_=-1.;
+    double ageTrial_=-1.,midTrajectoryTrial_=-1.,releaseTrial_=-1.;
     std::array<int,modeCount> native_{};
     std::array<std::vector<float>,2> dry_,wet_;
     CoherentMixGuard mixGuard_;bool partialBlend_=false;

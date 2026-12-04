@@ -9,6 +9,12 @@ inline void run(){
  require(fromLegacySlot(0)==0&&fromLegacySlot(1)==0&&toLegacySlot(0)==2,"retired slot migration");
  for(int mode=0;mode<modeCount;++mode)require(fromLegacySlot(toLegacySlot(mode))==mode,"legacy mapping");
  require(!graphEditsSupported(1)&&!graphEditsSupported(2)&&graphEditsSupported(0),"edit routing");
+ require(Bank::refinementAge(0.)==0.&&Bank::refinementAge(10.)==.25&&Bank::refinementAge(25.)==.25&&Bank::refinementAge(100.)==.45,"grain policy endpoints");
+ require(Bank::refinementAge(NAN)==0.,"grain policy sanitization");
+ require(skelly::MetaTest::adaptiveGrainFactor(1.,220.,0.)==1.,"grain neutral exact");
+ require(skelly::MetaTest::adaptiveGrainFactor(1.,82.,.45)>skelly::MetaTest::adaptiveGrainFactor(1.,220.,.45),"bass protection");
+ require(skelly::MetaTest::adaptiveGrainFactor(1.2,220.,.45)==1.,"large shift retains geometry");
+ require(skelly::MetaTest::adaptiveGrainFactor(NAN,220.,.45)==1.,"grain invalid safe");
  for(int fs:{44100,48000,96000,192000}){
   skelly::AlignedLevel level;level.prepare(fs);
   for(int i=0;i<fs/4;++i){const float v=float(.2*std::sin(i*.31));float d[2]{v,-.7f*v},w[2]{.8f*v,-.56f*v};const float a=w[0],b=w[1];level.process(d,w,2,1.,0.);require(w[0]==a&&w[1]==b,"level neutral changed audio");}
